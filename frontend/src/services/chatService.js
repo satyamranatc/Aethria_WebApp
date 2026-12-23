@@ -10,7 +10,7 @@ const getApiBaseUrl = () => {
   return "http://localhost:5000";
 };
 
-const API_BASE_URL = getApiBaseUrl();
+export const API_BASE_URL = getApiBaseUrl();
 
 const apiClient = axios.create({
   baseURL: API_BASE_URL,
@@ -53,14 +53,15 @@ export const sendChatRequest = async ({ messages, temperature = 0.7 }) => {
   const response = await apiClient.post("/api/chat", {
     messages: sanitizedMessages,
     temperature
-  });
+  }, { timeout: 120000 });
 
   return response.data;
 };
 
 export const fetchTTSAudio = async (text, gender = "female") => {
   const response = await apiClient.post("/api/tts/generate", { text, gender }, {
-    responseType: "blob"
+    responseType: "blob",
+    timeout: 60000
   });
   return response.data;
 };

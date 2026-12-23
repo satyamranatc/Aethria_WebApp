@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { Copy, Check, Terminal, Sparkles, ChevronRight, ExternalLink, FileCode, CheckCircle2 } from 'lucide-react';
+import { Check, Copy, ExternalLink, FileDiff } from 'lucide-react';
 import { highlightCode } from '../../utils/syntaxHighlighter';
 
 function renderInlineFormatting(text) {
@@ -35,20 +35,20 @@ function renderInlineFormatting(text) {
       tokens.push(
         <code
           key={`code-${keyIdx++}`}
-          className="px-1.5 py-0.5 mx-0.5 rounded-md bg-[#EEF2FF] text-[#4F46E5] font-mono text-[12.5px] border border-[#6366F1]/15 font-medium inline-block align-baseline"
+          className="px-1.5 py-0.5 mx-0.5 rounded-md bg-accent-soft text-accent font-mono text-[12.5px] border border-accent/15 font-medium inline-block align-baseline"
         >
           {first.content}
         </code>
       );
     } else if (first.type === 'bold') {
       tokens.push(
-        <strong key={`bold-${keyIdx++}`} className="font-bold text-[#0F172A]">
+        <strong key={`bold-${keyIdx++}`} className="font-bold text-ink">
           {first.content}
         </strong>
       );
     } else if (first.type === 'italic') {
       tokens.push(
-        <em key={`italic-${keyIdx++}`} className="italic text-[#475569]">
+        <em key={`italic-${keyIdx++}`} className="italic text-muted">
           {first.content}
         </em>
       );
@@ -59,7 +59,7 @@ function renderInlineFormatting(text) {
           href={first.url}
           target="_blank"
           rel="noopener noreferrer"
-          className="text-[#4F46E5] hover:text-[#3730A3] underline decoration-[#6366F1]/30 underline-offset-2 transition-colors font-medium inline-flex items-center gap-0.5"
+          className="text-accent hover:text-[#3730A3] underline decoration-accent/30 underline-offset-2 transition-colors font-medium inline-flex items-center gap-0.5"
         >
           <span>{first.text}</span>
           <ExternalLink className="w-2.5 h-2.5 inline" />
@@ -73,9 +73,9 @@ function renderInlineFormatting(text) {
   return tokens;
 }
 
-function CodeBlock({ language, code, filePath, fileAction, onApplyCode }) {
+function CodeBlock({ language, code, filePath, onApplyCode }) {
   const [copied, setCopied] = useState(false);
-  const [applied, setApplied] = useState(false);
+  const highlightedHtml = useMemo(() => highlightCode(code, language), [code, language]);
 
   const handleCopyCode = () => {
     navigator.clipboard.writeText(code);
@@ -83,104 +83,27 @@ function CodeBlock({ language, code, filePath, fileAction, onApplyCode }) {
     setTimeout(() => setCopied(false), 2000);
   };
 
-  const handleApply = () => {
-    if (onApplyCode) {
-      onApplyCode(code, filePath);
-      setApplied(true);
-      setTimeout(() => setApplied(false), 2500);
-    }
-  };
-
-  const highlightedHtml = useMemo(() => {
-    return highlightCode(code, language);
-  }, [code, language]);
+  const buttonClass = 'flex items-center gap-1 rounded px-2 py-1 text-2xs font-semibold text-muted transition-colors hover:bg-line hover:text-ink';
 
   return (
-    <div className="my-4 rounded-2xl overflow-hidden border border-black/[0.08] bg-[#16161A] text-[#F4F4F5] shadow-xl shadow-black/5 font-mono text-[13px]">
-      {/* Code / File Header with macOS Traffic Lights & Modular File Badge */}
-      <div className="flex items-center justify-between px-4 py-2.5 bg-[#0F0F12] border-b border-white/[0.06] flex-wrap gap-2">
-        <div className="flex items-center gap-2 overflow-hidden">
-          <div className="flex items-center gap-1.5 flex-shrink-0" aria-hidden="true">
-            <span className="w-2.5 h-2.5 rounded-full bg-[#FF5F56]" />
-            <span className="w-2.5 h-2.5 rounded-full bg-[#FFBD2E]" />
-            <span className="w-2.5 h-2.5 rounded-full bg-[#27C93F]" />
-          </div>
-
-          {/* Target File Path Annotation if detected */}
-          {filePath ? (
-            <div className="flex items-center gap-1.5 ml-2 bg-white/[0.08] px-2.5 py-0.5 rounded-lg border border-white/[0.08] text-xs font-mono text-indigo-200 truncate">
-              <FileCode className="w-3.5 h-3.5 text-[#818CF8] flex-shrink-0" />
-              <span className="truncate max-w-[200px] sm:max-w-[320px]">{filePath}</span>
-              {fileAction && (
-                <span
-                  className={`text-[9px] font-sans font-bold px-1.5 py-0.2 rounded uppercase ${
-                    fileAction.toLowerCase().includes('create')
-                      ? 'bg-emerald-500/20 text-emerald-300'
-                      : fileAction.toLowerCase().includes('update')
-                      ? 'bg-indigo-500/20 text-indigo-300'
-                      : 'bg-amber-500/20 text-amber-300'
-                  }`}
-                >
-                  {fileAction}
-                </span>
-              )}
-            </div>
-          ) : (
-            <span className="text-[11px] font-sans font-semibold text-white/40 uppercase tracking-wider ml-2">
-              {language || 'code'}
-            </span>
-          )}
-        </div>
-
-        <div className="flex items-center gap-2">
+    <div className="my-3 overflow-hidden rounded-lg border border-line bg-white">
+      <div className="flex items-center justify-between gap-2 border-b border-line bg-subtle py-1 pl-3 pr-1">
+        <span className="truncate font-mono text-2xs text-muted">{filePath || language || 'code'}</span>
+        <div className="flex shrink-0 items-center">
           {onApplyCode && (
-            <button
-              type="button"
-              onClick={handleApply}
-              aria-label="Apply code into editor"
-              className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs bg-[#4F46E5] hover:bg-[#4338CA] text-white font-medium transition-all cursor-pointer active:scale-95 shadow-xs"
-            >
-              {applied ? (
-                <>
-                  <Check className="w-3.5 h-3.5 text-emerald-300" />
-                  <span className="text-[11px] font-semibold text-emerald-200">Applied</span>
-                </>
-              ) : (
-                <>
-                  <Sparkles className="w-3.5 h-3.5 text-indigo-200" />
-                  <span className="text-[11px]">Apply to File</span>
-                </>
-              )}
+            <button type="button" onClick={() => onApplyCode(code, filePath)} className={buttonClass}>
+              <FileDiff className="h-3.5 w-3.5" aria-hidden="true" />
+              Review as change
             </button>
           )}
-
-          <button
-            type="button"
-            onClick={handleCopyCode}
-            aria-label="Copy code block"
-            className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs text-white/70 hover:text-white hover:bg-white/[0.08] transition-all cursor-pointer active:scale-95 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/40"
-          >
-            {copied ? (
-              <>
-                <Check className="w-3.5 h-3.5 text-[#34C759]" />
-                <span className="text-[#34C759] text-[11px] font-medium">Copied</span>
-              </>
-            ) : (
-              <>
-                <Copy className="w-3.5 h-3.5" />
-                <span className="text-[11px]">Copy Code</span>
-              </>
-            )}
+          <button type="button" onClick={handleCopyCode} className={buttonClass}>
+            {copied ? <Check className="h-3.5 w-3.5 text-ok" aria-hidden="true" /> : <Copy className="h-3.5 w-3.5" aria-hidden="true" />}
+            {copied ? 'Copied' : 'Copy'}
           </button>
         </div>
       </div>
-
-      {/* Code Body with Prism Syntax Highlighting */}
-      <pre className={`p-4 overflow-x-auto text-[13px] leading-relaxed select-text font-mono language-${language || 'javascript'}`}>
-        <code
-          className={`language-${language || 'javascript'}`}
-          dangerouslySetInnerHTML={{ __html: highlightedHtml }}
-        />
+      <pre className="code-light overflow-x-auto p-3 font-mono text-xs leading-relaxed text-ink">
+        <code dangerouslySetInnerHTML={{ __html: highlightedHtml }} />
       </pre>
     </div>
   );
@@ -194,12 +117,12 @@ function MarkdownTable({ rows }) {
   const dataRows = rows.slice(1).filter(r => !isSeparator(r));
 
   return (
-    <div className="my-4 overflow-x-auto rounded-2xl border border-black/[0.06] bg-white shadow-xs">
+    <div className="my-4 overflow-x-auto rounded-lg border border-black/[0.06] bg-white shadow-xs">
       <table className="min-w-full divide-y divide-black/[0.06] text-left text-xs">
-        <thead className="bg-[#F8FAFC]">
+        <thead className="bg-subtle">
           <tr>
             {headerRow.map((cell, idx) => (
-              <th key={`th-${idx}`} className="px-4 py-3 font-bold text-[#0F172A]">
+              <th key={`th-${idx}`} className="px-4 py-3 font-bold text-ink">
                 {renderInlineFormatting(cell)}
               </th>
             ))}
@@ -207,9 +130,9 @@ function MarkdownTable({ rows }) {
         </thead>
         <tbody className="divide-y divide-black/[0.04]">
           {dataRows.map((row, rIdx) => (
-            <tr key={`tr-${rIdx}`} className="hover:bg-[#F8FAFC]/60 transition-colors">
+            <tr key={`tr-${rIdx}`} className="hover:bg-subtle/60 transition-colors">
               {row.map((cell, cIdx) => (
-                <td key={`td-${rIdx}-${cIdx}`} className="px-4 py-3 text-[#334155]">
+                <td key={`td-${rIdx}-${cIdx}`} className="px-4 py-3 text-ink">
                   {renderInlineFormatting(cell)}
                 </td>
               ))}
@@ -225,7 +148,7 @@ export default function FormattedMessage({ content, isAssistant, onApplyCode }) 
   if (!content) return null;
 
   if (!isAssistant) {
-    return <p className="whitespace-pre-wrap leading-relaxed text-[14.5px]">{content}</p>;
+    return <p className="whitespace-pre-wrap leading-relaxed text-sm">{content}</p>;
   }
 
   const lines = content.split('\n');
@@ -236,14 +159,13 @@ export default function FormattedMessage({ content, isAssistant, onApplyCode }) 
   let currentParagraph = [];
   let tableBuffer = [];
   let lastDetectedFilePath = null;
-  let lastDetectedFileAction = null;
 
   const flushParagraph = () => {
     if (currentParagraph.length > 0) {
       const text = currentParagraph.join('\n').trim();
       if (text) {
         elements.push(
-          <p key={`p-${elements.length}`} className="leading-[1.75] text-[#1E293B] text-[14.5px] my-2.5 font-normal">
+          <p key={`p-${elements.length}`} className="leading-[1.75] text-ink text-sm my-2.5 font-normal">
             {renderInlineFormatting(text)}
           </p>
         );
@@ -280,7 +202,6 @@ export default function FormattedMessage({ content, isAssistant, onApplyCode }) 
     const fileHeaderMatch = line.match(/###\s+(?:📄\s*)?(?:File:\s*)?`?([^`\n\r\[\]]+)`?\s*(?:\[Action:\s*([^\]]+)\])?/i);
     if (fileHeaderMatch && (line.includes('📄') || line.toLowerCase().includes('file:') || line.toLowerCase().includes('[action:'))) {
       lastDetectedFilePath = fileHeaderMatch[1].trim();
-      lastDetectedFileAction = fileHeaderMatch[2] ? fileHeaderMatch[2].trim() : 'UPDATE';
     }
 
     // Code block start / end
@@ -292,7 +213,6 @@ export default function FormattedMessage({ content, isAssistant, onApplyCode }) 
             language={codeLanguage}
             code={codeBuffer.join('\n')}
             filePath={lastDetectedFilePath}
-            fileAction={lastDetectedFileAction}
             onApplyCode={onApplyCode}
           />
         );
@@ -300,7 +220,6 @@ export default function FormattedMessage({ content, isAssistant, onApplyCode }) 
         inCodeBlock = false;
         codeLanguage = '';
         lastDetectedFilePath = null;
-        lastDetectedFileAction = null;
       } else {
         flushParagraph();
         inCodeBlock = true;
@@ -326,8 +245,7 @@ export default function FormattedMessage({ content, isAssistant, onApplyCode }) 
     if (line.startsWith('### ')) {
       flushParagraph();
       elements.push(
-        <h4 key={`h3-${elements.length}`} className="text-[15.5px] font-bold text-[#0F172A] tracking-tight mt-5 mb-2 flex items-center gap-2">
-          <span className="w-1.5 h-1.5 rounded-full bg-[#6366F1]" />
+        <h4 key={`h3-${elements.length}`} className="text-sm font-bold text-ink tracking-tight mt-5 mb-2 flex items-center gap-2">
           <span>{renderInlineFormatting(line.replace('### ', ''))}</span>
         </h4>
       );
@@ -337,7 +255,7 @@ export default function FormattedMessage({ content, isAssistant, onApplyCode }) 
     if (line.startsWith('## ')) {
       flushParagraph();
       elements.push(
-        <h3 key={`h2-${elements.length}`} className="text-base sm:text-[17px] font-bold text-[#0F172A] tracking-tight mt-6 mb-2.5 pb-2 border-b border-black/[0.06] flex items-center justify-between">
+        <h3 key={`h2-${elements.length}`} className="text-base  font-bold text-ink tracking-tight mt-6 mb-2.5 pb-2 border-b border-black/[0.06] flex items-center justify-between">
           <span>{renderInlineFormatting(line.replace('## ', ''))}</span>
         </h3>
       );
@@ -347,7 +265,7 @@ export default function FormattedMessage({ content, isAssistant, onApplyCode }) 
     if (line.startsWith('# ')) {
       flushParagraph();
       elements.push(
-        <h2 key={`h1-${elements.length}`} className="text-lg sm:text-xl font-bold text-[#0F172A] tracking-tight mt-6 mb-3">
+        <h2 key={`h1-${elements.length}`} className="text-lg sm:text-xl font-bold text-ink tracking-tight mt-6 mb-3">
           {renderInlineFormatting(line.replace('# ', ''))}
         </h2>
       );
@@ -358,7 +276,7 @@ export default function FormattedMessage({ content, isAssistant, onApplyCode }) 
     if (line.startsWith('> ')) {
       flushParagraph();
       elements.push(
-        <div key={`quote-${elements.length}`} className="my-3.5 pl-4 py-2 border-l-2 border-[#6366F1] bg-[#EEF2FF]/40 rounded-r-xl text-sm text-[#334155] italic">
+        <div key={`quote-${elements.length}`} className="my-3.5 pl-4 py-2 border-l-2 border-accent bg-accent-soft/40 rounded-r-xl text-sm text-ink italic">
           {renderInlineFormatting(line.replace('> ', ''))}
         </div>
       );
@@ -370,8 +288,8 @@ export default function FormattedMessage({ content, isAssistant, onApplyCode }) 
       flushParagraph();
       const bulletText = line.trim().substring(2);
       elements.push(
-        <div key={`li-${elements.length}`} className="flex items-start gap-2.5 my-1.5 pl-1.5 text-[14px] text-[#334155] leading-relaxed">
-          <span className="w-1.5 h-1.5 rounded-full bg-[#6366F1] mt-2 flex-shrink-0" />
+        <div key={`li-${elements.length}`} className="flex items-start gap-2.5 my-1.5 pl-1.5 text-sm text-ink leading-relaxed">
+          <span className="w-1.5 h-1.5 rounded-full bg-faint mt-2 flex-shrink-0" />
           <span className="flex-1">{renderInlineFormatting(bulletText)}</span>
         </div>
       );
@@ -385,8 +303,8 @@ export default function FormattedMessage({ content, isAssistant, onApplyCode }) 
       const num = numberedMatch[1];
       const text = numberedMatch[2];
       elements.push(
-        <div key={`num-${elements.length}`} className="flex items-start gap-2.5 my-1.5 pl-1.5 text-[14px] text-[#334155] leading-relaxed">
-          <span className="w-5 h-5 rounded-md bg-[#EEF2FF] text-[#4F46E5] font-bold text-[11px] flex items-center justify-center flex-shrink-0 mt-0.5">
+        <div key={`num-${elements.length}`} className="flex items-start gap-2.5 my-1.5 pl-1.5 text-sm text-ink leading-relaxed">
+          <span className="w-5 h-5 rounded-md bg-accent-soft text-accent font-bold text-2xs flex items-center justify-center flex-shrink-0 mt-0.5">
             {num}
           </span>
           <span className="flex-1">{renderInlineFormatting(text)}</span>
@@ -404,6 +322,10 @@ export default function FormattedMessage({ content, isAssistant, onApplyCode }) 
     currentParagraph.push(line);
   }
 
+  // An answer that was cut off can end inside a code block
+  if (inCodeBlock && codeBuffer.length > 0) {
+    elements.push(<CodeBlock key="code-open" language={codeLanguage} code={codeBuffer.join('\n')} filePath={lastDetectedFilePath} />);
+  }
   flushParagraph();
   flushTable();
 

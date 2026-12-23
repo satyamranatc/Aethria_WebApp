@@ -155,6 +155,15 @@ const LANGUAGE_COMMENT_PROFILES: Record<string, LanguageCommentProfile> = {
  * Identifies the exact programming language using VS Code languageId,
  * file extension, shebang headers, and syntactic signatures.
  */
+const MAX_REPLY_TOKENS = 4096;
+
+/** A reply that hit the length limit is only part of the file. Pasting it would delete the rest. */
+function assertCompleteReply(data: any) {
+  if (data?.finishReason === 'length' || data?.usage?.completion_tokens >= MAX_REPLY_TOKENS) {
+    throw new Error('This code is too long to rewrite in one go, so nothing was changed. Select a smaller part and try again.');
+  }
+}
+
 export function detectAccurateLanguage(document: vscode.TextDocument, codeSample: string): string {
   // 1. Check native VS Code languageId if not generic plaintext
   const rawLang = (document.languageId || '').toLowerCase().trim();
@@ -307,6 +316,7 @@ export async function fixAndFormatActiveCode(authManager: AuthManager): Promise<
     },
     async (progress) => {
       try {
+        const versionBefore = document.version;
         progress.report({ message: `Analyzing ${profile.name} syntax, logic & edge-cases...` });
 
         const prompt = `You are Aethria's Master Code Optimizer.
@@ -328,11 +338,14 @@ ${targetText}`;
           `${serverUrl}/api/chat`,
           {
             messages: [{ role: 'user', content: prompt }],
-            temperature: 0.1
+            temperature: 0.1,
+            max_tokens: MAX_REPLY_TOKENS
           },
-          { headers, timeout: 45000 }
+          { headers, timeout: 120000 }
         );
 
+        assertCompleteReply(response.data);
+        if (document.version !== versionBefore) throw new Error('You edited the file while the AI was working, so nothing was replaced. Run it again.');
         const rawReply = response.data?.message?.content || '';
         const cleanedCode = cleanAndFormatAiCode(rawReply, languageId);
 
@@ -414,6 +427,7 @@ export async function explainAndCommentActiveCode(authManager: AuthManager): Pro
     },
     async (progress) => {
       try {
+        const versionBefore = document.version;
         progress.report({ message: `Generating language-native comments (${profile.name})...` });
 
         let documentationInstruction = '';
@@ -458,11 +472,14 @@ ${targetText}`;
           `${serverUrl}/api/chat`,
           {
             messages: [{ role: 'user', content: prompt }],
-            temperature: 0.15
+            temperature: 0.15,
+            max_tokens: MAX_REPLY_TOKENS
           },
-          { headers, timeout: 45000 }
+          { headers, timeout: 120000 }
         );
 
+        assertCompleteReply(response.data);
+        if (document.version !== versionBefore) throw new Error('You edited the file while the AI was working, so nothing was replaced. Run it again.');
         const rawReply = response.data?.message?.content || '';
         const cleanedCode = cleanAndFormatAiCode(rawReply, languageId);
 

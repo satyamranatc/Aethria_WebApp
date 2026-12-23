@@ -1,0 +1,7 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "aethria-api", "runtimeExecutable": "sh", "runtimeArgs": ["-c", "cd backend && PORT=5055 exec node --watch server.js"], "port": 5055 },
+    { "name": "aethria-web", "runtimeExecutable": "sh", "runtimeArgs": ["-c", "cd frontend && VITE_API_URL=http://localhost:5055 exec npx vite --port 5181 --strictPort"], "port": 5181 }
+  ]
+}

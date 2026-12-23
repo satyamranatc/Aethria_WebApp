@@ -42,8 +42,8 @@ export default function App() {
   const [messages, setMessages] = useState([
     {
       role: 'assistant',
-      content: 'Connected to Aethria Studio. Select a project and speak or tap below to build.',
-      spoken: true,
+      content: 'Open Voice Studio on your computer with this account, then speak or type what to build.',
+      spoken: false,
       timestamp: Date.now()
     }
   ]);
@@ -53,33 +53,46 @@ export default function App() {
   const [roomId, setRoomId] = useState('AETH-STUDIO');
   const [serverUrl, setServerUrl] = useState('https://aethria-backend.onrender.com');
 
+  const addNotice = useCallback((content) => {
+    setMessages((prev) => [...prev, { role: 'assistant', content, spoken: false, timestamp: Date.now() }]);
+  }, []);
+
   // Fetch Cloud Projects from server
-  const fetchProjects = useCallback(async (token = null) => {
+  const fetchProjects = useCallback(async () => {
     try {
       setIsLoadingProjects(true);
-      const headers = { 'Content-Type': 'application/json' };
-      const tokenToUse = token || userToken;
-      if (tokenToUse) {
-        headers['Authorization'] = `Bearer ${tokenToUse}`;
-      }
-      const res = await fetch(`${serverUrl}/api/projects`, { headers });
+      const res = await fetch(`${serverUrl}/api/projects`, {
+        headers: { Authorization: `Bearer ${userToken}` }
+      });
       const data = await res.json();
+      if (!res.ok) throw new Error(data?.error || 'Could not load projects.');
       const list = Array.isArray(data) ? data : data?.projects || [];
       setProjects(list);
-      if (list.length > 0 && !activeProject) {
-        setActiveProject(list[0]);
-        remoteSocket.selectProject(list[0]);
-      }
+      // Keep the project the desktop already picked
+      setActiveProject((current) => current || list[0] || null);
     } catch (e) {
-      console.warn('Failed to fetch projects on mobile:', e.message);
+      addNotice(e.message || 'Could not load projects.');
     } finally {
       setIsLoadingProjects(false);
     }
-  }, [serverUrl, userToken, activeProject]);
+  }, [serverUrl, userToken, addNotice]);
 
-  // Connect socket on mount
   useEffect(() => {
-    remoteSocket.connect(serverUrl, roomId);
+    if (userToken) fetchProjects();
+  }, [userToken, fetchProjects]);
+
+  // Connect once signed in, and again when the account, server or room changes
+  useEffect(() => {
+    if (!userToken) return undefined;
+    remoteSocket.connect(serverUrl, roomId, userToken);
+
+    let lastError = '';
+    const unsubError = remoteSocket.on('connection_error', ({ error }) => {
+      // Retries repeat the same error, so show it once
+      if (error === lastError) return;
+      lastError = error;
+      addNotice(`Not connected to Aethria: ${error}`);
+    });
 
     const unsubConn = remoteSocket.on('connection_change', (data) => {
       setIsConnected(data.isConnected);
@@ -108,7 +121,7 @@ export default function App() {
               name: state.activeProjectName,
               framework: state.activeProjectFramework || 'React',
               workspacePath: state.activeProjectWorkspace,
-              filesCount: state.activeProjectFilesCount
+              totalFiles: state.activeProjectFilesCount
             });
           }
           return prev;
@@ -157,12 +170,13 @@ export default function App() {
 
     const unsubProjectCreated = remoteSocket.on('project_created', (data) => {
       if (data?.project) {
-        setProjects((prev) => [data.project, ...prev]);
+        setProjects((prev) => [data.project, ...prev.filter((p) => p._id !== data.project._id)]);
         setActiveProject(data.project);
       }
     });
 
     return () => {
+      unsubError();
       unsubConn();
       unsubPeer();
       unsubState();
@@ -171,20 +185,13 @@ export default function App() {
       unsubProjectCreated();
       remoteSocket.disconnect();
     };
-  }, [serverUrl, roomId]);
+  }, [serverUrl, roomId, userToken, addNotice]);
 
   // Handle Auth
   const handleAuthSuccess = ({ token, user }) => {
     setCurrentUser(user);
     setUserToken(token);
     setIsAuthenticated(true);
-    fetchProjects(token);
-  };
-
-  const handleSkipAuth = () => {
-    setCurrentUser({ name: 'Guest Developer' });
-    setIsAuthenticated(true);
-    fetchProjects(null);
   };
 
   const handleLogout = () => {
@@ -200,6 +207,8 @@ export default function App() {
             setIsAuthenticated(false);
             setCurrentUser(null);
             setUserToken(null);
+            setIsConnected(false);
+            setHasDesktopPeer(false);
             setProjects([]);
             setActiveProject(null);
           }
@@ -225,15 +234,14 @@ export default function App() {
 
   // Handle Project Creation on Mobile
   const handleCreateProject = async ({ name, framework, language }) => {
-    const headers = { 'Content-Type': 'application/json' };
-    if (userToken) headers['Authorization'] = `Bearer ${userToken}`;
     const res = await fetch(`${serverUrl}/api/projects`, {
       method: 'POST',
-      headers,
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${userToken}` },
       body: JSON.stringify({ name, framework, language })
     });
-    const created = await res.json();
-    if (created && created._id) {
+    const data = await res.json();
+    const created = data?.project;
+    if (res.ok && created?._id) {
       setProjects((prev) => [created, ...prev]);
       setActiveProject(created);
       remoteSocket.selectProject(created);
@@ -249,7 +257,7 @@ export default function App() {
       ]);
       return created;
     }
-    throw new Error(created?.error || 'Failed to create project');
+    throw new Error(data?.error || 'Failed to create project');
   };
 
   // Handle sending a voice or text command to desktop
@@ -271,21 +279,10 @@ export default function App() {
     };
     setMessages((prev) => [...prev, userMsg]);
 
-    const sent = remoteSocket.sendVoiceCommand(text.trim());
-    if (!sent && !hasDesktopPeer) {
-      setTimeout(() => {
-        setMessages((prev) => [
-          ...prev,
-          {
-            role: 'assistant',
-            content: `Creating "${text.trim()}" for ${activeProject.name} on desktop.`,
-            spoken: false,
-            timestamp: Date.now()
-          }
-        ]);
-      }, 500);
+    if (!hasDesktopPeer || !remoteSocket.sendVoiceCommand(text.trim())) {
+      addNotice('Not sent. Open Voice Studio on your computer with this account and room code, then try again.');
     }
-  }, [hasDesktopPeer, activeProject]);
+  }, [hasDesktopPeer, activeProject, addNotice]);
 
   // Voice recording toggle
   const handleStartListening = () => {
@@ -304,6 +301,10 @@ export default function App() {
 
   // Remote actions (VS Code, Save, Clear, etc.)
   const handleTriggerAction = (action) => {
+    if (!hasDesktopPeer) {
+      Alert.alert('Desktop not connected', 'Open Voice Studio on your computer with this account and room code.');
+      return;
+    }
     if (action === 'push_vscode') {
       if (!activeProject) {
         Alert.alert('No Project Selected', 'Please select a project before syncing with VS Code.');
@@ -311,8 +312,8 @@ export default function App() {
       }
       remoteSocket.sendControlAction('push_vscode');
       Alert.alert(
-        'VS Code Sync Triggered',
-        `Sync requested for "${activeProject.name}". Desktop is planning code-split integration.`
+        'Continue on your computer',
+        `The send dialog for "${activeProject.name}" is open in Voice Studio.`
       );
       return;
     }
@@ -348,10 +349,9 @@ export default function App() {
 
   // Save pairing config
   const handleSavePairing = ({ serverUrl: newUrl, roomId: newRoom }) => {
-    setServerUrl(newUrl);
+    const withProtocol = /^https?:\/\//.test(newUrl) ? newUrl : `http://${newUrl}`;
+    setServerUrl(withProtocol.replace(/\/+$/, ''));
     setRoomId(newRoom);
-    remoteSocket.connect(newUrl, newRoom);
-    fetchProjects(userToken);
   };
 
   return (
@@ -362,7 +362,6 @@ export default function App() {
         /* AETHRIA AUTH & SPLASH SCREEN */
         <AuthSplashScreen
           onAuthSuccess={handleAuthSuccess}
-          onSkipAuth={handleSkipAuth}
           serverUrl={serverUrl}
           onOpenServerConfig={() => setIsPairingModalOpen(true)}
         />

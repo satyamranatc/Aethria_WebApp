@@ -1,82 +1,62 @@
-export const INSPIRING_QUOTES = [
+export const VEDANTA_SCIENCE_QUOTES = [
   {
-    quote: "What we know is a drop, what we don't know is an ocean.",
-    author: "Sir Isaac Newton",
-    role: "Physicist & Mathematician"
+    quote: "Consciousness is a singular of which the plural is unknown; in truth, there is only one mind in the cosmos.",
+    author: "Erwin Schrödinger",
+    origin: "Quantum Physicist & Vedantin"
   },
   {
-    quote: "The science of today is the technology of tomorrow.",
-    author: "Edward Teller",
-    role: "Theoretical Physicist"
+    quote: "You are not the intellect that processes thoughts; you are the silent awareness in which all thoughts arise and dissolve.",
+    author: "Acharya Prashant",
+    origin: "Vedanta & Consciousness"
   },
   {
-    quote: "Any sufficiently advanced technology is indistinguishable from magic.",
-    author: "Arthur C. Clarke",
-    role: "Futurist & Author"
+    quote: "Tat Tvam Asi (तत्त्वमसि) — You are that. The observer, the code, and the cosmos are indivisible.",
+    author: "Chandogya Upanishad",
+    origin: "Advaita Vedanta"
   },
   {
-    quote: "Imagination is more important than knowledge. Knowledge is limited. Imagination embraces the world.",
-    author: "Albert Einstein",
-    role: "Theoretical Physicist"
+    quote: "When the observer realizes he is not separate from the observed, all fear ends. In oneness, there is no second to be afraid of.",
+    author: "Acharya Prashant",
+    origin: "Advaita Vedanta"
   },
   {
-    quote: "Simplicity is the prerequisite for reliability.",
-    author: "Edsger W. Dijkstra",
-    role: "Pioneer of Computer Science"
+    quote: "What we observe is not nature itself, but nature exposed to our method of questioning.",
+    author: "Werner Heisenberg",
+    origin: "Physics & Philosophy"
   },
   {
-    quote: "We can only see a short distance ahead, but we can see plenty there that needs to be done.",
-    author: "Alan Turing",
-    role: "Father of Modern Computing"
+    quote: "Artificial intelligence can optimize all combinations of thoughts, but it cannot touch the silence from which thoughts emerge. That silence is your true self.",
+    author: "Acharya Prashant",
+    origin: "Philosophy of Mind & AI"
   },
   {
-    quote: "Somewhere, something incredible is waiting to be known.",
+    quote: "The perceived plurality is only an appearance; the underlying reality is one unbroken consciousness.",
+    author: "Adi Shankaracharya",
+    origin: "Advaita Philosophy"
+  },
+  {
+    quote: "True knowledge does not burden the mind with more concepts; it strips away the false until only the unconditioned remains.",
+    author: "Acharya Prashant",
+    origin: "Vedantic Inquiry"
+  },
+  {
+    quote: "We are a way for the cosmos to know itself — an instrument through which the universe understands its own architecture.",
     author: "Carl Sagan",
-    role: "Astronomer & Astrobiologist"
+    origin: "Cosmology & Philosophy"
   },
   {
-    quote: "Nature uses only the longest threads to weave her patterns, so each small piece reveals the whole tapestry.",
-    author: "Richard Feynman",
-    role: "Nobel Laureate in Physics"
+    quote: "Consciousness cannot be accounted for in physical terms. For consciousness is absolutely fundamental.",
+    author: "Erwin Schrödinger",
+    origin: "What is Life?"
   },
   {
-    quote: "The only true wisdom is in knowing you know nothing.",
-    author: "Socrates",
-    role: "Philosopher"
-  },
-  {
-    quote: "Nothing in life is to be feared, it is only to be understood. Now is the time to understand more, so that we may fear less.",
-    author: "Marie Curie",
-    role: "Nobel Laureate in Physics & Chemistry"
-  },
-  {
-    quote: "The function of good software is to make the complex appear simple.",
-    author: "Grady Booch",
-    role: "Software Engineering Pioneer"
-  },
-  {
-    quote: "Computers are incredibly fast, accurate, and stupid. Humans are slow, inaccurate, and brilliant. Together they are powerful beyond imagination.",
+    quote: "A human being experiences himself as something separated from the rest — an optical delusion of his consciousness.",
     author: "Albert Einstein",
-    role: "Theoretical Physicist"
+    origin: "Philosophy of Relativity"
   },
   {
-    quote: "Knowledge is of no value unless you put it into practice.",
-    author: "Anton Chekhov",
-    role: "Author & Physician"
-  },
-  {
-    quote: "The present is theirs; the future, for which I really worked, is mine.",
-    author: "Nikola Tesla",
-    role: "Inventor & Electrical Engineer"
-  },
-  {
-    quote: "To know that we know what we know, and to know that we do not know what we do not know, that is true knowledge.",
-    author: "Nicolaus Copernicus",
-    role: "Astronomer & Polymath"
+    quote: "The science of the outer world and the realization of the inner self converge at the summit of pure awareness.",
+    author: "Swami Vivekananda",
+    origin: "Vedantic Synthesis"
   }
 ];
-
-export function getRandomInspiringQuote() {
-  const index = Math.floor(Math.random() * INSPIRING_QUOTES.length);
-  return INSPIRING_QUOTES[index];
-}

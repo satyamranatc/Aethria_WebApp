@@ -1,12 +1,5 @@
-import jwt from "jsonwebtoken";
 import User from "../models/User.js";
-
-// Generate JWT token helper
-const generateToken = (id) => {
-  return jwt.sign({ id }, process.env.JWT_SECRET || "voicebox_jwt_fallback_key", {
-    expiresIn: "30d"
-  });
-};
+import { signToken as generateToken } from "../utils/authToken.js";
 
 // @desc    Register a new user
 // @route   POST /api/auth/register

@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { register as apiRegister, login as apiLogin, getMe as apiGetMe } from '../services/authService';
+import { register as apiRegister, login as apiLogin, getMe as apiGetMe, updateUserProfile } from '../services/authService';
 
 export function useAuth() {
   const [token, setToken] = useState(() => localStorage.getItem('voicebox_token') || null);

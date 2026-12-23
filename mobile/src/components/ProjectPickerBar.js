@@ -198,8 +198,8 @@ export default function ProjectPickerBar({
                               <Code2 size={11} color="#6E6E73" />
                               <Text style={styles.tagText}>{proj.framework || 'React'}</Text>
                             </View>
-                            {proj.filesCount !== undefined && (
-                              <Text style={styles.fileCountText}>{proj.filesCount} files</Text>
+                            {proj.totalFiles !== undefined && (
+                              <Text style={styles.fileCountText}>{proj.totalFiles} files</Text>
                             )}
                           </View>
                         </TouchableOpacity>

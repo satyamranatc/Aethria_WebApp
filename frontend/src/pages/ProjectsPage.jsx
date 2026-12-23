@@ -1,99 +1,29 @@
-import React, { useState, useEffect } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import React from 'react';
+import { useParams } from 'react-router-dom';
+import { FolderGit2 } from 'lucide-react';
 import ProjectCommandCenterPage from './ProjectCommandCenterPage';
 import ProjectWorkspacePage from './ProjectWorkspacePage';
-import SEOHead from '../components/common/SEOHead';
-import { fetchProjectDetails } from '../services/projectService';
+import { Button, EmptyState } from '../components/ui';
 
-export default function ProjectsPage({
-  onBackToWorkspace,
-  onOpenAuth,
-  isAuthenticated,
-  onOpenCanvas
-}) {
+export default function ProjectsPage({ isAuthenticated, onOpenAuth }) {
   const { projectId } = useParams();
-  const navigate = useNavigate();
 
-  const [activeProject, setActiveProject] = useState(() => {
-    try {
-      const saved = sessionStorage.getItem('aethria_active_project');
-      return saved ? JSON.parse(saved) : null;
-    } catch (e) {
-      return null;
-    }
-  });
-
-  // Load project by URL param if deep-linked directly via URL
-  useEffect(() => {
-    if (projectId) {
-      if (!activeProject || activeProject._id !== projectId) {
-        fetchProjectDetails(projectId)
-          .then((res) => {
-            if (res && res.project) {
-              setActiveProject(res.project);
-              sessionStorage.setItem('aethria_active_project', JSON.stringify(res.project));
-            }
-          })
-          .catch((err) => {
-            console.warn('Failed to load deep-linked project:', err);
-          });
-      }
-    } else {
-      setActiveProject(null);
-      sessionStorage.removeItem('aethria_active_project');
-    }
-  }, [projectId]);
-
-
-  const handleSelectProject = (project) => {
-    setActiveProject(project);
-    if (project && project._id) {
-      try {
-        sessionStorage.setItem('aethria_active_project', JSON.stringify(project));
-      } catch (e) {}
-      navigate(`/projects/${project._id}`);
-    } else {
-      sessionStorage.removeItem('aethria_active_project');
-      navigate('/projects');
-    }
-  };
-
-  const handleBackToCommandCenter = () => {
-    setActiveProject(null);
-    sessionStorage.removeItem('aethria_active_project');
-    navigate('/projects');
-  };
-
-  if (activeProject) {
+  if (!isAuthenticated) {
     return (
-      <>
-        <SEOHead
-          title={`${activeProject.name || 'Project'} — Aethria Workspace`}
-          description={`Cloud codebase intelligence for ${activeProject.name || 'project'}. Review code, tasks, and diffs with VS Code sync.`}
-          canonicalUrl={`https://www.aethria.in/projects/${activeProject._id}`}
-        />
-        <ProjectWorkspacePage
-          project={activeProject}
-          onBackToCommandCenter={handleBackToCommandCenter}
-          onOpenCanvas={onOpenCanvas}
-        />
-      </>
+      <div className="flex h-full items-center justify-center">
+        <EmptyState
+          icon={FolderGit2}
+          title="Sign in to see your projects"
+          action={
+            <Button variant="primary" onClick={() => onOpenAuth()}>
+              Sign in
+            </Button>
+          }
+        >
+          Projects are private to your account.
+        </EmptyState>
+      </div>
     );
   }
-
-  return (
-    <>
-      <SEOHead
-        title="Projects Command Center — Aethria Intelligence"
-        description="Manage connected VS Code workspaces, view code health scores, and execute multi-file AI change reviews."
-        canonicalUrl="https://www.aethria.in/projects"
-      />
-      <ProjectCommandCenterPage
-        onSelectProject={handleSelectProject}
-        onBackToWorkspace={onBackToWorkspace || (() => navigate('/chat'))}
-        onOpenAuth={onOpenAuth}
-        isAuthenticated={isAuthenticated}
-      />
-    </>
-  );
+  return projectId ? <ProjectWorkspacePage key={projectId} projectId={projectId} /> : <ProjectCommandCenterPage />;
 }

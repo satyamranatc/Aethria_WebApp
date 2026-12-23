@@ -1,8 +1,11 @@
 import React, { useState, useCallback, useEffect, lazy, Suspense } from 'react';
-import { Routes, Route, useNavigate, useLocation, Navigate } from 'react-router-dom';
+import { Routes, Route, useNavigate, Navigate } from 'react-router-dom';
 import LandingPage from './pages/LandingPage';
 import ChatWorkspace from './pages/ChatWorkspace';
 import AuthModal from './components/auth/AuthModal';
+import AppShell from './components/app/AppShell';
+import CommandPalette from './components/app/CommandPalette';
+import { ToastProvider } from './components/ui';
 
 const ProfilePage = lazy(() => import('./pages/ProfilePage'));
 const ProjectsPage = lazy(() => import('./pages/ProjectsPage'));
@@ -11,29 +14,25 @@ const NotFoundPage = lazy(() => import('./pages/NotFoundPage'));
 const ContinuousVoiceOverlay = lazy(() => import('./components/voice/ContinuousVoiceOverlay'));
 const VoiceStudioPage = lazy(() => import('./pages/VoiceStudioPage'));
 
-
 import { useAuth } from './hooks/useAuth';
 import { useChat } from './hooks/useChat';
 import { useSpeechRecognition } from './hooks/useSpeechRecognition';
 import { useSpeechSynthesis } from './hooks/useSpeechSynthesis';
-import { useAudioWaveform } from './hooks/useAudioWaveform';
 import { useContinuousVoice } from './hooks/useContinuousVoice';
 
 export default function App() {
   const navigate = useNavigate();
-  const location = useLocation();
 
   const [promptText, setPromptText] = useState('');
   const [selectedVoiceGender, setSelectedVoiceGender] = useState('female');
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [authMessageHint, setAuthMessageHint] = useState('');
   const [isContinuousVoiceOpen, setIsContinuousVoiceOpen] = useState(false);
-  const [canvasInitialPrompt, setCanvasInitialPrompt] = useState('');
+  const [isPaletteOpen, setIsPaletteOpen] = useState(false);
 
   // Authentication hook
   const {
     user,
-    token,
     isAuthenticated,
     isAuthLoading,
     authError,
@@ -61,12 +60,9 @@ export default function App() {
     deleteSession,
     messages,
     isLoading,
-    errorMessage,
-    setErrorMessage,
     sendMessage,
     appendVoiceTurn,
-    appendVoiceSummary,
-    clearChat
+    appendVoiceSummary
   } = useChat({
     isAuthenticated,
     onAssistantReply: (reply) => {
@@ -116,9 +112,6 @@ export default function App() {
     setIsContinuousVoiceOpen(false);
   }, [stopContinuousVoice]);
 
-  // Waveform visualization hook
-  const waveformBars = useAudioWaveform(isListening || isPlayingAudio || voiceState === 'listening' || voiceState === 'speaking');
-
   // Send message handler
   const handleSendMessage = useCallback((textOverride) => {
     const textToSend = textOverride || promptText;
@@ -146,61 +139,83 @@ export default function App() {
   }, [isPlayingAudio, stopAudio, setContinuousVoiceGender]);
 
   const handleOpenAuth = useCallback((hint = '') => {
-    setAuthMessageHint(hint);
+    setAuthError(null);
+    setAuthMessageHint(typeof hint === 'string' ? hint : '');
     setIsAuthModalOpen(true);
-  }, []);
+  }, [setAuthError]);
 
   const handleLogin = useCallback(async (creds) => {
-    const ok = await login(creds);
-    if (ok) {
+    const result = await login(creds);
+    if (result?.success) {
       setIsAuthModalOpen(false);
-      navigate('/chat');
+      navigate('/projects');
     }
   }, [login, navigate]);
 
   const handleRegister = useCallback(async (creds) => {
-    const ok = await register(creds);
-    if (ok) {
+    const result = await register(creds);
+    if (result?.success) {
       setIsAuthModalOpen(false);
-      navigate('/chat');
+      navigate('/projects');
     }
   }, [register, navigate]);
 
-  const handleOpenCanvas = useCallback((promptOrEvent = '') => {
-    const prompt = typeof promptOrEvent === 'string' ? promptOrEvent : '';
-    setCanvasInitialPrompt(prompt);
-    navigate('/canvas');
-  }, [navigate]);
+  const handleNewChat = useCallback(() => {
+    createNewSession();
+    navigate('/chat');
+  }, [createNewSession, navigate]);
 
-  // Global Keyboard Shortcuts (Cmd+K)
+  const handleLogout = useCallback(() => {
+    logout();
+    navigate('/');
+  }, [logout, navigate]);
+
+  // Cmd+K / Ctrl+K
   useEffect(() => {
     const handleKeyDown = (e) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        if (!isAuthenticated) {
-          handleOpenAuth('Sign in to create conversations');
-        } else {
-          createNewSession();
-          navigate('/chat');
-        }
+        setIsPaletteOpen((open) => !open);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isAuthenticated, createNewSession, handleOpenAuth, navigate]);
+  }, []);
 
-  const PageLoadingFallback = () => (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#FAFBFD]/80 backdrop-blur-xs">
-      <div className="flex flex-col items-center gap-3">
-        <div className="w-8 h-8 rounded-full border-2 border-[#6366F1]/20 border-t-[#6366F1] animate-spin" />
-        <span className="text-xs font-medium text-[#86868B] tracking-wide">Loading workspace...</span>
-      </div>
+  const loading = (
+    <div className="flex h-full min-h-60 items-center justify-center" role="status" aria-label="Loading">
+      <div className="h-6 w-6 animate-spin rounded-full border-2 border-line border-t-accent" />
     </div>
   );
 
+  const chatPage = (
+    <ChatWorkspace
+      messages={messages}
+      isLoading={isLoading}
+      promptText={promptText}
+      onChangePrompt={setPromptText}
+      onSendMessage={handleSendMessage}
+      isListening={isListening}
+      onToggleListening={toggleListening}
+      speakingMessageId={speakingMessageId}
+      onSpeak={handleSpeakMessage}
+      onStopAudio={stopAudio}
+      sessions={sessions}
+      activeSessionId={activeSessionId}
+      onSelectSession={setActiveSessionId}
+      onNewSession={createNewSession}
+      onDeleteSession={deleteSession}
+      isAuthenticated={isAuthenticated}
+      onOpenContinuousVoice={handleOpenContinuousVoice}
+      onOpenAuth={handleOpenAuth}
+    />
+  );
+  const projectsPage = <ProjectsPage isAuthenticated={isAuthenticated} onOpenAuth={handleOpenAuth} />;
+  const voiceStudioPage = <VoiceStudioPage user={user} isAuthenticated={isAuthenticated} onOpenAuth={handleOpenAuth} />;
+
   return (
-    <>
-      <Suspense fallback={<PageLoadingFallback />}>
+    <ToastProvider>
+      <Suspense fallback={loading}>
         <Routes>
           {/* Public Landing Page */}
           <Route
@@ -209,9 +224,9 @@ export default function App() {
               <LandingPage
                 onLaunchChat={() => {
                   if (isAuthenticated) {
-                    navigate('/chat');
+                    navigate('/projects');
                   } else {
-                    handleOpenAuth('Please sign in to access your Aethria Workspace.');
+                    handleOpenAuth('Sign in to connect your codebase.');
                   }
                 }}
                 selectedVoiceGender={selectedVoiceGender}
@@ -227,186 +242,27 @@ export default function App() {
             }
           />
 
-          {/* AI Chat Workspace */}
-          <Route
-            path="/chat"
-            element={
-              <ChatWorkspace
-                onBackToLanding={() => navigate('/')}
-                messages={messages}
-                isLoading={isLoading}
-                errorMessage={errorMessage}
-                onDismissError={() => setErrorMessage(null)}
-                promptText={promptText}
-                onChangePrompt={setPromptText}
-                onSendMessage={handleSendMessage}
-                onClearChat={clearChat}
-                selectedVoiceGender={selectedVoiceGender}
-                onSelectVoiceGender={handleSelectVoiceGender}
-                isListening={isListening}
-                onToggleListening={toggleListening}
-                isPlayingAudio={isPlayingAudio}
-                speakingMessageId={speakingMessageId}
-                onSpeak={handleSpeakMessage}
-                onStopAudio={stopAudio}
-                waveformBars={waveformBars}
-                sessions={sessions}
-                activeSessionId={activeSessionId}
-                onSelectSession={setActiveSessionId}
-                onNewSession={createNewSession}
-                onDeleteSession={deleteSession}
-                user={user}
-                isAuthenticated={isAuthenticated}
-                onOpenProfile={() => navigate('/profile')}
-                onOpenCanvas={handleOpenCanvas}
-                onOpenProjects={() => navigate('/projects')}
-                onOpenBuilder={() => navigate('/builder')}
-                onOpenContinuousVoice={handleOpenContinuousVoice}
-                onOpenAuth={handleOpenAuth}
-                onLogout={() => {
-                  logout();
-                  navigate('/');
-                }}
-              />
-            }
-          />
-
-          {/* Deep-Linked Chat Session */}
-          <Route
-            path="/chat/:sessionId"
-            element={
-              <ChatWorkspace
-                onBackToLanding={() => navigate('/')}
-                messages={messages}
-                isLoading={isLoading}
-                errorMessage={errorMessage}
-                onDismissError={() => setErrorMessage(null)}
-                promptText={promptText}
-                onChangePrompt={setPromptText}
-                onSendMessage={handleSendMessage}
-                onClearChat={clearChat}
-                selectedVoiceGender={selectedVoiceGender}
-                onSelectVoiceGender={handleSelectVoiceGender}
-                isListening={isListening}
-                onToggleListening={toggleListening}
-                isPlayingAudio={isPlayingAudio}
-                speakingMessageId={speakingMessageId}
-                onSpeak={handleSpeakMessage}
-                onStopAudio={stopAudio}
-                waveformBars={waveformBars}
-                sessions={sessions}
-                activeSessionId={activeSessionId}
-                onSelectSession={setActiveSessionId}
-                onNewSession={createNewSession}
-                onDeleteSession={deleteSession}
-                user={user}
-                isAuthenticated={isAuthenticated}
-                onOpenProfile={() => navigate('/profile')}
-                onOpenCanvas={handleOpenCanvas}
-                onOpenProjects={() => navigate('/projects')}
-                onOpenBuilder={() => navigate('/builder')}
-                onOpenContinuousVoice={handleOpenContinuousVoice}
-                onOpenAuth={handleOpenAuth}
-                onLogout={() => {
-                  logout();
-                  navigate('/');
-                }}
-              />
-            }
-          />
-
-                    {/* Aethria Live Voice Builder Studio */}
-          <Route
-            path="/builder"
-            element={
-              <VoiceStudioPage
-                user={user}
-                isAuthenticated={isAuthenticated}
-                onOpenAuth={handleOpenAuth}
-              />
-            }
-          />
-          <Route
-            path="/voice-studio"
-            element={
-              <VoiceStudioPage
-                user={user}
-                isAuthenticated={isAuthenticated}
-                onOpenAuth={handleOpenAuth}
-              />
-            }
-          />
-
-          {/* Architecture Canvas Studio */}
-          <Route
-            path="/canvas"
-            element={
-              <CanvasPage
-                initialPrompt={canvasInitialPrompt}
-                onBackToWorkspace={() => {
-                  setCanvasInitialPrompt('');
-                  navigate('/chat');
-                }}
-              />
-            }
-          />
-
-          {/* Projects Command Center & Deep-Linked Project Workspace */}
-          <Route
-            path="/projects"
-            element={
-              <ProjectsPage
-                onBackToWorkspace={() => navigate('/chat')}
-                onOpenAuth={handleOpenAuth}
-                isAuthenticated={isAuthenticated}
-                onOpenCanvas={handleOpenCanvas}
-              />
-            }
-          />
-
-          <Route
-            path="/projects/:projectId"
-            element={
-              <ProjectsPage
-                onBackToWorkspace={() => navigate('/projects')}
-                onOpenAuth={handleOpenAuth}
-                isAuthenticated={isAuthenticated}
-                onOpenCanvas={handleOpenCanvas}
-              />
-            }
-          />
-
-          {/* User Profile Page */}
-          <Route
-            path="/profile"
-            element={
-              isAuthenticated ? (
-                <ProfilePage
-                  user={user}
-                  sessions={sessions}
-                  selectedVoiceGender={selectedVoiceGender}
-                  onSelectVoiceGender={handleSelectVoiceGender}
-                  onUpdateUser={updateUser}
-                  onBackToWorkspace={() => navigate('/chat')}
-                  onLogout={() => {
-                    logout();
-                    navigate('/');
-                  }}
-                />
-              ) : (
-                <Navigate to="/" replace />
-              )
-            }
-          />
+          <Route element={<AppShell user={user} onOpenAuth={handleOpenAuth} onOpenPalette={() => setIsPaletteOpen(true)} loading={loading} />}>
+            <Route path="/projects" element={projectsPage} />
+            <Route path="/projects/:projectId" element={projectsPage} />
+            <Route path="/chat" element={chatPage} />
+            <Route path="/chat/:sessionId" element={chatPage} />
+            <Route path="/canvas" element={<CanvasPage isAuthenticated={isAuthenticated} />} />
+            <Route path="/builder" element={voiceStudioPage} />
+            <Route path="/voice-studio" element={voiceStudioPage} />
+            <Route
+              path="/profile"
+              element={user ? <ProfilePage user={user} onUpdateUser={updateUser} onLogout={handleLogout} /> : <Navigate to="/" replace />}
+            />
+          </Route>
 
           {/* 404 Catch-All Page */}
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
 
-        {/* Global Full-Duplex Continuous Voice Experience Overlay */}
+        {/* Hands-free voice conversation */}
         {isContinuousVoiceOpen && (
           <ContinuousVoiceOverlay
-            isOpen={isContinuousVoiceOpen}
             onClose={handleCloseContinuousVoice}
             voiceState={voiceState}
             isMuted={isMuted}
@@ -416,9 +272,6 @@ export default function App() {
             voiceGender={continuousVoiceGender || selectedVoiceGender}
             onToggleMute={toggleMute}
             onTogglePause={togglePause}
-            onToggleVoiceGender={() =>
-              handleSelectVoiceGender(continuousVoiceGender === 'female' ? 'male' : 'female')
-            }
             onSelectVoiceGender={handleSelectVoiceGender}
             onReplayLast={replayLastResponse}
             errorMessage={continuousVoiceError}
@@ -426,17 +279,18 @@ export default function App() {
         )}
       </Suspense>
 
-      {/* Global Auth Modal */}
-      <AuthModal
-        isOpen={isAuthModalOpen}
-        onClose={() => setIsAuthModalOpen(false)}
-        onLogin={handleLogin}
-        onRegister={handleRegister}
-        isLoading={isAuthLoading}
-        authError={authError}
-        onClearError={() => setAuthError(null)}
-        messageHint={authMessageHint}
-      />
-    </>
+      {isAuthModalOpen && (
+        <AuthModal
+          onClose={() => setIsAuthModalOpen(false)}
+          onLogin={handleLogin}
+          onRegister={handleRegister}
+          isLoading={isAuthLoading}
+          authError={authError}
+          onClearError={() => setAuthError(null)}
+          messageHint={authMessageHint}
+        />
+      )}
+      {isPaletteOpen && <CommandPalette onClose={() => setIsPaletteOpen(false)} onNewChat={handleNewChat} />}
+    </ToastProvider>
   );
 }

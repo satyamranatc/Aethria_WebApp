@@ -1,938 +1,464 @@
-import React, { useState, useCallback, useRef, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
-import SEOHead from '../components/common/SEOHead';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
-  ReactFlow,
-  MiniMap,
-  Controls,
   Background,
-  useNodesState,
-  useEdgesState,
+  ConnectionMode,
+  Controls,
+  ReactFlow,
   addEdge,
-  MarkerType
+  getNodesBounds,
+  getViewportForBounds,
+  useEdgesState,
+  useNodesState
 } from '@xyflow/react';
-
 import '@xyflow/react/dist/style.css';
 import { toPng } from 'html-to-image';
-import {
-  Sparkles,
-  ArrowLeft,
-  Download,
-  Layout,
-  Plus,
-  Server,
-  Database,
-  Cloud,
-  Layers,
-  Trash2,
-  X,
-  Loader2,
-  Check,
-  Container,
-  Flame,
-  Radio,
-  FileCode,
-  Globe,
-  Lightbulb,
-  BookOpen,
-  GitBranch,
-  User,
-  Square,
-  StickyNote,
-  MessageSquare,
-  Send,
-  Bot,
-  ChevronRight,
-  Maximize2
-} from 'lucide-react';
-
-import { nodeTypes } from '../components/canvas/CustomNodes';
-import { getLayoutedElements } from '../utils/canvasLayout';
-import { generateDiagram } from '../services/diagramService';
+import { ArrowUp, Download, FileCode2, FolderGit2, Loader2, MoveHorizontal, MoveVertical, Plus, Trash2, Undo2, X } from 'lucide-react';
+import SEOHead from '../components/common/SEOHead';
+import { NODE_COLORS, NODE_SIZES, nodeTypes } from '../components/canvas/CustomNodes';
+import FormattedMessage from '../components/chat/FormattedMessage';
+import { Button, Field, IconButton, Notice, Tabs, inputClass, useToast } from '../components/ui';
 import { sendChatRequest } from '../services/chatService';
+import { generateDiagram } from '../services/diagramService';
+import { fetchProjectArchitectureGraph, fetchUserProjects } from '../services/projectService';
+import { fromDiagram, layoutMap, makeEdge, makeNode, toDiagram, toMermaid } from '../utils/canvasLayout';
+import { errorText } from '../utils/format';
 
-const INITIAL_NODES = [];
-const INITIAL_EDGES = [];
+const PALETTE = [
+  { type: 'archNode', label: 'Service', name: 'New service', technology: 'nodejs' },
+  { type: 'circleNode', label: 'Client or user', name: 'Client' },
+  { type: 'dbNode', label: 'Database', name: 'Database', technology: 'postgres', color: 'emerald' },
+  { type: 'queueNode', label: 'Queue', name: 'Queue', technology: 'kafka', color: 'amber' },
+  { type: 'decisionNode', label: 'Decision', name: 'Condition?' },
+  { type: 'rectNode', label: 'Box', name: 'Component' },
+  { type: 'cloudGroup', label: 'Boundary', name: 'Network boundary' },
+  { type: 'noteNode', label: 'Note', name: 'Note' }
+];
+const TECHNOLOGIES = ['generic', 'react', 'nextjs', 'nodejs', 'python', 'go', 'postgres', 'mongodb', 'redis', 'kafka', 'docker', 'kubernetes', 'aws', 'nginx', 'graphql'];
+const EXAMPLES = ['Checkout service with Stripe webhooks and idempotency', 'Read-through cache in front of Postgres', 'Image upload pipeline with a worker queue'];
 
-export default function CanvasPage({
-  onBackToWorkspace,
-  initialPrompt = '',
-  onSaveToChatHistory
-}) {
-  const [nodes, setNodes, onNodesChange] = useNodesState(INITIAL_NODES);
-  const [edges, setEdges, onEdgesChange] = useEdgesState(INITIAL_EDGES);
-  const [selectedNode, setSelectedNode] = useState(null);
-  
-  const promptString = typeof initialPrompt === 'string' ? initialPrompt : '';
+const storageKey = (projectId) => `aethria_map:${projectId || 'draft'}`;
+const EMPTY = { title: '', keyIdea: '', direction: 'TB', nodes: [], edges: [] };
 
-  // Teaching Framework Metadata
-  const [diagramTitle, setDiagramTitle] = useState('');
-  const [keyIdea, setKeyIdea] = useState('');
-  
-  // AI Prompt Bar State
-  const [isAiModalOpen, setIsAiModalOpen] = useState(false);
-  const [aiPrompt, setAiPrompt] = useState(promptString);
-  const [isGenerating, setIsGenerating] = useState(false);
-  const [generationError, setGenerationError] = useState(null);
+function readMap(projectId) {
+  try {
+    const saved = JSON.parse(localStorage.getItem(storageKey(projectId)));
+    if (Array.isArray(saved?.nodes) && Array.isArray(saved?.edges)) return { ...EMPTY, ...saved };
+  } catch {
+    // A damaged draft is treated as no draft
+  }
+  return EMPTY;
+}
 
-  // In-Canvas AI Chat Assistant Panel State
-  const [isChatOpen, setIsChatOpen] = useState(false);
-  const [chatMessages, setChatMessages] = useState([
-    {
-      id: 'welcome',
-      role: 'assistant',
-      content: 'I am here to help you design, scale, and analyze your architecture. Ask questions or request modifications!'
-    }
-  ]);
-  const [chatInput, setChatInput] = useState('');
-  const [isChatLoading, setIsChatLoading] = useState(false);
+export default function CanvasPage({ isAuthenticated }) {
+  const [params] = useSearchParams();
+  const projectId = params.get('project') || '';
+  return <MapEditor key={projectId} projectId={projectId} isAuthenticated={isAuthenticated} />;
+}
 
-  const canvasRef = useRef(null);
-  const chatScrollRef = useRef(null);
+function MapEditor({ projectId, isAuthenticated }) {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const toast = useToast();
 
-  // Auto-trigger if initialPrompt was passed
+  const [initial] = useState(() => readMap(projectId));
+  const [nodes, setNodes, onNodesChange] = useNodesState(initial.nodes);
+  const [edges, setEdges, onEdgesChange] = useEdgesState(initial.edges);
+  const [meta, setMeta] = useState({ title: initial.title, keyIdea: initial.keyIdea, direction: initial.direction });
+  const [projects, setProjects] = useState([]);
+  const [history, setHistory] = useState([]);
+
+  const [mode, setMode] = useState('edit');
+  const [prompt, setPrompt] = useState('');
+  const [busy, setBusy] = useState('');
+  const [error, setError] = useState('');
+  const [answer, setAnswer] = useState('');
+  const [isPaletteOpen, setIsPaletteOpen] = useState(false);
+
+  const flowRef = useRef(null);
+  const startedRef = useRef(false);
+  const selectedNode = nodes.find((n) => n.selected);
+  const selectedEdge = !selectedNode && edges.find((e) => e.selected);
+  const isEmpty = nodes.length === 0;
+
   useEffect(() => {
-    if (typeof initialPrompt === 'string' && initialPrompt.trim()) {
-      handleGenerateAiDiagram(null, initialPrompt.trim());
-    }
-  }, [initialPrompt]);
+    if (isAuthenticated) fetchUserProjects().then(setProjects).catch(() => {});
+  }, [isAuthenticated]);
 
-  // Connect two nodes
-  const onConnect = useCallback(
-    (params) =>
-      setEdges((eds) =>
-        addEdge(
-          {
-            ...params,
-            animated: true,
-            style: { stroke: '#6366F1', strokeWidth: 2 },
-            markerEnd: { type: MarkerType.ArrowClosed, color: '#6366F1' }
-          },
-          eds
-        )
-      ),
-    [setEdges]
-  );
-
-  // Node Selection
-  const onNodeClick = useCallback((event, node) => {
-    setSelectedNode(node);
-  }, []);
-
-  const onPaneClick = useCallback(() => {
-    setSelectedNode(null);
-  }, []);
-
-  // Auto-Layout
-  const onLayout = useCallback(
-    (direction = 'TB') => {
-      if (nodes.length === 0) return;
-      const { nodes: layoutedNodes, edges: layoutedEdges } = getLayoutedElements(
-        nodes,
-        edges,
-        direction
-      );
-      setNodes([...layoutedNodes]);
-      setEdges([...layoutedEdges]);
-    },
-    [nodes, edges, setNodes, setEdges]
-  );
-
-  // Add Custom Node
-  const handleAddNode = (type = 'archNode', techKey = 'nodejs', defaultLabel = 'New Component', subtitle = '') => {
-    const id = `node-${Date.now()}`;
-    const nextStep = nodes.length + 1;
-    const newNode = {
-      id,
-      type,
-      position: {
-        x: 250 + Math.random() * 150,
-        y: 150 + Math.random() * 150
-      },
-      data: {
-        step: nextStep,
-        label: defaultLabel,
-        subtitle: subtitle || 'Plain English role of this component',
-        techBadge: techKey.toUpperCase(),
-        technology: techKey,
-        color: 'indigo'
+  // Keeps the map across refreshes
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const strip = (items) => items.map(({ selected: _s, dragging: _d, measured: _m, ...rest }) => rest);
+      try {
+        localStorage.setItem(storageKey(projectId), JSON.stringify({ ...meta, nodes: strip(nodes), edges: strip(edges) }));
+      } catch {
+        // Storage is full or blocked: the map still works for this visit
       }
-    };
-    setNodes((nds) => [...nds, newNode]);
-    setSelectedNode(newNode);
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [projectId, meta, nodes, edges]);
+
+  const fit = useCallback(() => setTimeout(() => flowRef.current?.fitView({ padding: 0.15, maxZoom: 1, duration: 250 }), 60), []);
+  const remember = () => setHistory((past) => [...past.slice(-19), { meta, nodes, edges }]);
+
+  const undo = () => {
+    const last = history.at(-1);
+    if (!last) return;
+    setHistory(history.slice(0, -1));
+    setMeta(last.meta);
+    setNodes(last.nodes);
+    setEdges(last.edges);
   };
 
-  // Clear Canvas
-  const handleClearCanvas = () => {
-    setNodes([]);
-    setEdges([]);
-    setSelectedNode(null);
-    setDiagramTitle('');
-    setKeyIdea('');
+  const show = (diagram) => {
+    remember();
+    const laidOut = fromDiagram(diagram, meta.direction);
+    setNodes(laidOut.nodes);
+    setEdges(laidOut.edges);
+    setMeta((prev) => ({ ...prev, title: diagram.title, keyIdea: diagram.keyIdea }));
+    fit();
   };
 
-  // Update Selected Node Data
-  const handleUpdateNode = (key, value) => {
-    if (!selectedNode) return;
-    setNodes((nds) =>
-      nds.map((n) => {
-        if (n.id === selectedNode.id) {
-          const updatedData = { ...n.data, [key]: value };
-          return { ...n, data: updatedData };
-        }
-        return n;
-      })
-    );
-    setSelectedNode((prev) => (prev ? { ...prev, data: { ...prev.data, [key]: value } } : null));
-  };
-
-  // Delete Selected Node
-  const handleDeleteNode = () => {
-    if (!selectedNode) return;
-    setNodes((nds) => nds.filter((n) => n.id !== selectedNode.id));
-    setEdges((eds) => eds.filter((e) => e.source !== selectedNode.id && e.target !== selectedNode.id));
-    setSelectedNode(null);
-  };
-
-  // Export Canvas to PNG
-  const handleExportPng = () => {
-    const element = document.querySelector('.react-flow__viewport');
-    if (!element) return;
-
-    toPng(element, { backgroundColor: '#F8FAFC' })
-      .then((dataUrl) => {
-        const a = document.createElement('a');
-        a.setAttribute('download', `aethria-diagram-${Date.now()}.png`);
-        a.setAttribute('href', dataUrl);
-        a.click();
-      })
-      .catch((err) => console.error('Export error:', err));
-  };
-
-  // Handle AI Diagram Generation
-  const handleGenerateAiDiagram = async (e, customPrompt) => {
-    if (e) e.preventDefault();
-    const promptToUse = customPrompt || aiPrompt;
-    if (!promptToUse.trim() || isGenerating) return;
-
-    setIsGenerating(true);
-    setGenerationError(null);
-
+  const run = async (label, action) => {
+    setBusy(label);
+    setError('');
+    setAnswer('');
     try {
-      const res = await generateDiagram(promptToUse);
-      if (res?.diagram?.nodes && res.diagram.nodes.length > 0) {
-        const title = res.diagram.title || 'How the System Operates';
-        const idea = res.diagram.keyIdea || '';
-        setDiagramTitle(title);
-        setKeyIdea(idea);
-
-        const formattedNodes = res.diagram.nodes.map((n, idx) => ({
-          id: n.id || `node-${idx}`,
-          type: n.type || (n.technology === 'postgres' || n.technology === 'mongodb' ? 'dbNode' : n.technology === 'kafka' ? 'queueNode' : 'archNode'),
-          position: { x: 100 + (idx % 3) * 320, y: 100 + Math.floor(idx / 3) * 220 },
-          data: {
-            step: n.step || idx + 1,
-            label: n.label || 'Component',
-            subtitle: n.subtitle || '',
-            techBadge: n.techBadge || n.technology || '',
-            technology: n.technology || 'generic',
-            color: n.color || 'indigo'
-          }
-        }));
-
-        const formattedEdges = (res.diagram.edges || []).map((e, idx) => ({
-          id: e.id || `edge-${idx}`,
-          source: e.source,
-          target: e.target,
-          label: e.label || '',
-          animated: true,
-          style: { stroke: '#6366F1', strokeWidth: 2 },
-          markerEnd: { type: MarkerType.ArrowClosed, color: '#6366F1' }
-        }));
-
-        // Apply generous automatic layout
-        const { nodes: layoutedNodes, edges: layoutedEdges } = getLayoutedElements(
-          formattedNodes,
-          formattedEdges,
-          'TB'
-        );
-
-        setNodes(layoutedNodes);
-        setEdges(layoutedEdges);
-        setIsAiModalOpen(false);
-        setAiPrompt('');
-
-        // Save into chat history if callback available
-        if (onSaveToChatHistory) {
-          onSaveToChatHistory({
-            title: `[Diagram] ${title}`,
-            prompt: promptToUse,
-            diagram: res.diagram
-          });
-        }
-      } else {
-        setGenerationError('AI did not return a valid teaching structure. Please try rephrasing.');
-      }
+      await action();
+      return true;
     } catch (err) {
-      setGenerationError(err.response?.data?.error || err.message || 'Failed to generate diagram.');
+      setError(errorText(err, 'The map could not be drawn. Please try again.'));
+      return false;
     } finally {
-      setIsGenerating(false);
+      setBusy('');
     }
   };
 
-  // Send In-Canvas Chat Message
-  const handleSendChatMessage = async (e) => {
-    e?.preventDefault();
-    if (!chatInput.trim() || isChatLoading) return;
+  const mapProject = () => run('Reading the project files', async () => show(await fetchProjectArchitectureGraph(projectId)));
+  const draw = (text, current = null) => run(current ? 'Updating the map' : 'Drawing the map', async () => show(await generateDiagram(text, current)));
 
-    const userText = chatInput.trim();
-    setChatInput('');
-
-    const userMsg = { id: `u-${Date.now()}`, role: 'user', content: userText };
-    const nextMsgs = [...chatMessages, userMsg];
-    setChatMessages(nextMsgs);
-    setIsChatLoading(true);
-
-    try {
-      const res = await sendChatRequest({
+  const ask = (text) =>
+    run('Thinking', async () => {
+      const map = toDiagram({ ...meta, nodes, edges });
+      const reply = await sendChatRequest({
+        temperature: 0.3,
         messages: [
           {
-            role: 'system',
-            content: `You are Aethria, assisting the user inside the visual Architecture Canvas Studio. Current Diagram Title: ${diagramTitle || 'Untitled Diagram'}. Current Components: ${nodes.map(n => n.data.label).join(', ')}. Provide concise architectural advice, scaling guidance, or suggest modifications directly.`
-          },
-          ...nextMsgs.map(m => ({ role: m.role, content: m.content }))
+            role: 'user',
+            content: `You are a principal software architect. Answer in under 200 words, only about this architecture map.\n\n${JSON.stringify(map)}\n\nQuestion: ${text}`
+          }
         ]
       });
+      setAnswer(reply?.message?.content || 'No answer came back.');
+    });
 
-      if (res?.message) {
-        setChatMessages(prev => [
-          ...prev,
-          { id: `ai-${Date.now()}`, role: 'assistant', content: res.message.content }
-        ]);
-      }
-    } catch (err) {
-      setChatMessages(prev => [
-        ...prev,
-        { id: `ai-err-${Date.now()}`, role: 'assistant', content: 'Could not fetch reply. Please try again.' }
-      ]);
-    } finally {
-      setIsChatLoading(false);
+  // Opened from a project with no saved map, or from a chat message
+  useEffect(() => {
+    if (startedRef.current) return;
+    startedRef.current = true;
+    const fromChat = location.state?.prompt;
+    if (fromChat) {
+      navigate(`${location.pathname}${location.search}`, { replace: true, state: null });
+      draw(fromChat);
+    } else if (projectId && initial.nodes.length === 0) mapProject();
+    // Runs once per map
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const submit = async (event) => {
+    event?.preventDefault();
+    const text = prompt.trim();
+    if (!text || busy) return;
+    const ok = mode === 'ask' && !isEmpty ? await ask(text) : await draw(text, isEmpty ? null : toDiagram({ ...meta, nodes, edges }));
+    if (ok) setPrompt('');
+  };
+
+  const onConnect = useCallback((connection) => setEdges((list) => addEdge(makeEdge({ ...connection, id: `e-${crypto.randomUUID()}` }), list)), [setEdges]);
+
+  const addNode = ({ type, name, technology = 'generic', color = 'indigo' }) => {
+    remember();
+    const size = NODE_SIZES[type];
+    const box = document.querySelector('.react-flow')?.getBoundingClientRect();
+    const center = flowRef.current?.screenToFlowPosition({ x: box.left + box.width / 2, y: box.top + box.height / 2 }) || { x: 0, y: 0 };
+    const offset = (nodes.length % 6) * 24;
+    const position = { x: Math.round(center.x - size.width / 2 + offset), y: Math.round(center.y - size.height / 2 + offset) };
+    const node = makeNode({ id: `n-${crypto.randomUUID()}`, type, position, label: name, subtitle: '', techBadge: '', technology, color });
+    setNodes((list) => [...list.map((n) => ({ ...n, selected: false })), { ...node, selected: true }]);
+    setEdges((list) => list.map((e) => ({ ...e, selected: false })));
+    setIsPaletteOpen(false);
+  };
+
+  const updateNode = (key, value) => setNodes((list) => list.map((n) => (n.id === selectedNode.id ? { ...n, data: { ...n.data, [key]: value } } : n)));
+  const changeType = (type) => setNodes((list) => list.map((n) => (n.id === selectedNode.id ? { ...n, type, ...NODE_SIZES[type], zIndex: type === 'cloudGroup' ? -1 : 0 } : n)));
+  const updateEdge = (label) => setEdges((list) => list.map((e) => (e.id === selectedEdge.id ? { ...e, label } : e)));
+
+  const removeSelected = () => {
+    remember();
+    if (selectedNode) {
+      setNodes((list) => list.filter((n) => n.id !== selectedNode.id));
+      setEdges((list) => list.filter((e) => e.source !== selectedNode.id && e.target !== selectedNode.id));
+    } else setEdges((list) => list.filter((e) => e.id !== selectedEdge.id));
+  };
+
+  const arrange = (direction) => {
+    remember();
+    const laidOut = layoutMap(nodes, edges, direction);
+    setNodes(laidOut.nodes);
+    setEdges(laidOut.edges);
+    setMeta((prev) => ({ ...prev, direction }));
+    fit();
+  };
+
+  const clear = () => {
+    remember();
+    setNodes([]);
+    setEdges([]);
+    setMeta((prev) => ({ ...prev, title: '', keyIdea: '' }));
+    toast('Map cleared. Undo brings it back.');
+  };
+
+  const exportPng = async () => {
+    const bounds = getNodesBounds(nodes);
+    const pad = 48;
+    const width = Math.ceil(bounds.width + pad * 2);
+    const height = Math.ceil(bounds.height + pad * 2);
+    const viewport = getViewportForBounds(bounds, width, height, 1, 1, 0);
+    try {
+      const url = await toPng(document.querySelector('.react-flow__viewport'), {
+        backgroundColor: '#ffffff',
+        width,
+        height,
+        pixelRatio: 2,
+        style: { width: `${width}px`, height: `${height}px`, transform: `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.zoom})` }
+      });
+      const link = document.createElement('a');
+      link.download = `${(meta.title || 'architecture-map').toLowerCase().replace(/[^a-z0-9]+/g, '-')}.png`;
+      link.href = url;
+      link.click();
+    } catch {
+      toast('Could not export the image.', 'danger');
     }
   };
 
-  const navigate = useNavigate();
+  const copyMermaid = async () => {
+    await navigator.clipboard.writeText(toMermaid({ nodes, edges }, meta.direction));
+    toast('Copied as Mermaid. It renders in a GitHub README.');
+  };
 
   return (
-    <div className="h-screen w-screen flex flex-col bg-[#F8FAFC] text-[#0F172A] overflow-hidden font-[-apple-system,BlinkMacSystemFont,'Plus_Jakarta_Sans','SF_Pro_Display','Inter',sans-serif]">
-      <SEOHead
-        title="Architecture Canvas Studio — Aethria Intelligence"
-        description="Visual architecture diagramming, automated layout generation, and interactive flow visualization."
-        canonicalUrl="https://www.aethria.in/canvas"
-      />
-      
-      {/* Top Navigation Bar */}
-      <header className="h-14 px-4 sm:px-6 bg-white/90 backdrop-blur-xl border-b border-black/[0.06] flex items-center justify-between z-30 flex-shrink-0 shadow-2xs">
-        <div className="flex items-center gap-3">
-          <button
-            onClick={onBackToWorkspace || (() => navigate('/chat'))}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-[#64748B] hover:text-[#0F172A] hover:bg-[#F1F5F9] transition-all cursor-pointer"
+    <div className="flex h-full flex-col">
+      <SEOHead title="Architecture maps | Aethria" description="Architecture maps drawn from your code or a description." canonicalUrl="https://www.aethria.in/canvas" />
+
+      <header className="flex flex-wrap items-center gap-2 border-b border-line bg-white px-3 py-2 sm:px-4">
+        <input
+          value={meta.title}
+          onChange={(e) => setMeta((prev) => ({ ...prev, title: e.target.value }))}
+          placeholder="Untitled map"
+          aria-label="Map title"
+          className="h-8 min-w-0 flex-1 basis-40 rounded-md bg-transparent px-2 text-sm font-bold text-ink outline-none placeholder:text-faint hover:bg-subtle focus:bg-subtle"
+        />
+        {projects.length > 0 && (
+          <select
+            aria-label="Map source"
+            value={projectId}
+            onChange={(e) => navigate(e.target.value ? `/canvas?project=${e.target.value}` : '/canvas')}
+            className="h-8 max-w-44 rounded-md border border-line bg-white px-2 text-xs font-medium text-ink"
           >
-            <ArrowLeft className="w-4 h-4 text-[#6366F1]" />
-            <span>Chat Workspace</span>
-          </button>
-
-
-          <div className="h-4 w-px bg-black/[0.08]" />
-
-          <div className="flex items-center gap-2">
-            <img src="/Logo.png" alt="Aethria" className="w-5 h-5 object-contain rounded" />
-            <span className="font-bold text-xs tracking-tight text-[#0F172A]">Architecture Canvas Studio</span>
-          </div>
-        </div>
-
-        {/* Top Controls: Auto-Layout | Export | AI Prompt | Chat Toggle */}
-        <div className="flex items-center gap-2">
-          {nodes.length > 0 && (
-            <>
-              <button
-                type="button"
-                onClick={() => onLayout('TB')}
-                className="px-3 py-1.5 rounded-xl bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-black/[0.06] text-xs font-medium text-[#475569] flex items-center gap-1.5 transition-all cursor-pointer shadow-2xs"
-                title="Auto-organize teaching flow (Top-to-Bottom)"
-              >
-                <Layout className="w-3.5 h-3.5 text-[#6366F1]" />
-                <span className="hidden sm:inline">Auto Layout</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleExportPng}
-                className="px-3 py-1.5 rounded-xl bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-black/[0.06] text-xs font-medium text-[#475569] flex items-center gap-1.5 transition-all cursor-pointer shadow-2xs"
-                title="Export diagram as image"
-              >
-                <Download className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Export PNG</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleClearCanvas}
-                className="p-2 rounded-xl text-[#94A3B8] hover:text-[#FF3B30] hover:bg-[#FFF2F2] transition-all cursor-pointer"
-                title="Clear canvas"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-              </button>
-            </>
-          )}
-
-          {/* Toggle In-Canvas Chat Assistant Drawer */}
-          <button
-            type="button"
-            onClick={() => setIsChatOpen(!isChatOpen)}
-            className={`px-3 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
-              isChatOpen
-                ? 'bg-[#EEF2FF] border-[#6366F1]/30 text-[#4F46E5] shadow-xs'
-                : 'bg-[#F8FAFC] hover:bg-[#F1F5F9] border-black/[0.06] text-[#64748B]'
-            }`}
-            title="Chat with AI while creating diagrams"
-          >
-            <MessageSquare className="w-3.5 h-3.5 text-[#6366F1]" />
-            <span className="hidden sm:inline">Canvas Chat</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setIsAiModalOpen(true)}
-            className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-[#4F46E5] to-[#7C3AED] hover:from-[#4338CA] hover:to-[#6D28D9] text-white text-xs font-semibold flex items-center gap-1.5 shadow-md shadow-indigo-500/20 active:scale-95 transition-all cursor-pointer"
-          >
-            <Sparkles className="w-3.5 h-3.5" />
-            <span>✦ AI Generate</span>
-          </button>
+            <option value="">Blank map</option>
+            {projects.map((p) => (
+              <option key={p._id} value={p._id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        )}
+        {projectId && (
+          <Button icon={FolderGit2} disabled={Boolean(busy)} onClick={mapProject}>
+            {isEmpty ? 'Map the code' : 'Redraw from code'}
+          </Button>
+        )}
+        <div className="flex items-center">
+          <IconButton icon={Undo2} label="Undo" disabled={history.length === 0} onClick={undo} />
+          <IconButton icon={MoveVertical} label="Arrange top to bottom" disabled={isEmpty} onClick={() => arrange('TB')} />
+          <IconButton icon={MoveHorizontal} label="Arrange left to right" disabled={isEmpty} onClick={() => arrange('LR')} />
+          <IconButton icon={FileCode2} label="Copy as Mermaid" disabled={isEmpty} onClick={copyMermaid} />
+          <IconButton icon={Download} label="Export PNG" disabled={isEmpty} onClick={exportPng} />
+          <IconButton icon={Trash2} label="Clear map" disabled={isEmpty} onClick={clear} />
         </div>
       </header>
 
-      {/* Main Workspace Body */}
-      <div className="flex-1 flex relative overflow-hidden">
-        
-        {/* Left Tool Palette: Shapes & Nodes */}
-        <aside className="w-14 sm:w-16 bg-white border-r border-black/[0.06] flex flex-col items-center py-3 gap-1.5 z-20 shadow-2xs overflow-y-auto">
-          
-          <span className="text-[9px] font-bold text-[#94A3B8] uppercase tracking-wider">Shapes</span>
+      <div className="relative min-h-0 flex-1">
+        <ReactFlow
+          nodes={nodes}
+          edges={edges}
+          nodeTypes={nodeTypes}
+          onNodesChange={onNodesChange}
+          onEdgesChange={onEdgesChange}
+          onConnect={onConnect}
+          onNodeDragStart={remember}
+          onBeforeDelete={async () => {
+            remember();
+            return true;
+          }}
+          onInit={(instance) => {
+            flowRef.current = instance;
+          }}
+          connectionMode={ConnectionMode.Loose}
+          deleteKeyCode={['Backspace', 'Delete']}
+          fitView
+          fitViewOptions={{ padding: 0.15, maxZoom: 1 }}
+          minZoom={0.15}
+        >
+          <Background gap={20} size={1} color="#d5d9df" />
+          {!isEmpty && <Controls showInteractive={false} position="top-right" />}
+        </ReactFlow>
 
-          <button
-            onClick={() => handleAddNode('circleNode', 'generic', 'User / Actor', 'Initiates requests or triggers events')}
-            className="p-2 rounded-xl hover:bg-[#F1F5F9] text-slate-700 transition-all cursor-pointer group"
-            title="Circle / Actor (User Client)"
-          >
-            <User className="w-4 h-4" />
-          </button>
-
-          <button
-            onClick={() => handleAddNode('decisionNode', 'generic', 'Decision Branch', 'Conditional check (e.g. Cache Hit?)')}
-            className="p-2 rounded-xl hover:bg-[#FEF3C7] text-amber-600 transition-all cursor-pointer group"
-            title="Diamond / Decision Branch"
-          >
-            <GitBranch className="w-4 h-4" />
-          </button>
-
-          <button
-            onClick={() => handleAddNode('rectNode', 'generic', 'Structure Box', 'Generic container or boundary')}
-            className="p-2 rounded-xl hover:bg-[#F1F5F9] text-slate-600 transition-all cursor-pointer group"
-            title="Rectangle / Structural Box"
-          >
-            <Square className="w-4 h-4" />
-          </button>
-
-          <button
-            onClick={() => handleAddNode('noteNode', 'generic', 'Important Note', 'Key concept to remember')}
-            className="p-2 rounded-xl hover:bg-[#FEFCE8] text-amber-700 transition-all cursor-pointer group"
-            title="Sticky Note / Annotation"
-          >
-            <StickyNote className="w-4 h-4" />
-          </button>
-
-          <div className="w-8 h-px bg-black/[0.06] my-1" />
-          <span className="text-[9px] font-bold text-[#94A3B8] uppercase tracking-wider">Services</span>
-
-          <button
-            onClick={() => handleAddNode('archNode', 'react', 'Web App', 'Single Page Application Client')}
-            className="p-2 rounded-xl hover:bg-[#F0F9FF] text-[#0284C7] transition-all cursor-pointer group"
-            title="React / Next.js Web App"
-          >
-            <Globe className="w-4 h-4" />
-          </button>
-
-          <button
-            onClick={() => handleAddNode('archNode', 'nginx', 'Load Balancer', 'Distributes traffic evenly')}
-            className="p-2 rounded-xl hover:bg-[#ECFDF5] text-[#059669] transition-all cursor-pointer group"
-            title="Load Balancer / Reverse Proxy"
-          >
-            <Layers className="w-4 h-4" />
-          </button>
-
-          <button
-            onClick={() => handleAddNode('archNode', 'nodejs', 'API Server', 'Executes business logic')}
-            className="p-2 rounded-xl hover:bg-[#F0FDF4] text-[#16A34A] transition-all cursor-pointer group"
-            title="Node.js API Server"
-          >
-            <Server className="w-4 h-4" />
-          </button>
-
-          <button
-            onClick={() => handleAddNode('archNode', 'docker', 'Container Pod', 'Isolated containerized service')}
-            className="p-2 rounded-xl hover:bg-[#F0F9FF] text-[#0284C7] transition-all cursor-pointer group"
-            title="Docker Container"
-          >
-            <Container className="w-4 h-4" />
-          </button>
-
-          <div className="w-8 h-px bg-black/[0.06] my-1" />
-          <span className="text-[9px] font-bold text-[#94A3B8] uppercase tracking-wider">Data</span>
-
-          <button
-            onClick={() => handleAddNode('dbNode', 'postgres', 'Database', 'Stores permanent records')}
-            className="p-2 rounded-xl hover:bg-[#EFF6FF] text-[#2563EB] transition-all cursor-pointer group"
-            title="Persistent Database"
-          >
-            <Database className="w-4 h-4" />
-          </button>
-
-          <button
-            onClick={() => handleAddNode('archNode', 'redis', 'In-Memory Cache', 'Fast temporary storage')}
-            className="p-2 rounded-xl hover:bg-[#FEF2F2] text-[#EF4444] transition-all cursor-pointer group"
-            title="Redis In-Memory Cache"
-          >
-            <Flame className="w-4 h-4" />
-          </button>
-
-          <button
-            onClick={() => handleAddNode('queueNode', 'kafka', 'Event Queue', 'Asynchronous message broker')}
-            className="p-2 rounded-xl hover:bg-[#EEF2FF] text-[#6366F1] transition-all cursor-pointer group"
-            title="Queue / Event Stream"
-          >
-            <Radio className="w-4 h-4" />
-          </button>
-
-          <button
-            onClick={() => handleAddNode('cloudGroup', 'aws', 'VPC Perimeter', 'Cloud network boundary')}
-            className="p-2 rounded-xl hover:bg-[#FFF7ED] text-[#F97316] transition-all cursor-pointer group"
-            title="Cloud Boundary / VPC"
-          >
-            <Cloud className="w-4 h-4" />
-          </button>
-        </aside>
-
-        {/* React Flow Visual Canvas */}
-        <div ref={canvasRef} className="flex-1 h-full w-full relative bg-[#F8FAFC]">
-          
-          {/* Top Question-Oriented Title Banner */}
-          {diagramTitle && nodes.length > 0 && (
-            <div className="absolute top-4 left-1/2 -translate-x-1/2 z-20 pointer-events-none animate-fadeIn">
-              <div className="pointer-events-auto px-5 py-2.5 rounded-2xl bg-white/90 backdrop-blur-xl border border-black/[0.07] shadow-lg shadow-indigo-500/5 flex items-center gap-2.5">
-                <BookOpen className="w-4 h-4 text-[#4F46E5]" />
-                <span className="text-xs sm:text-sm font-bold text-[#0F172A] tracking-tight">
-                  {diagramTitle}
-                </span>
-              </div>
-            </div>
+        <div className="absolute left-3 top-3 z-10">
+          <Button icon={isPaletteOpen ? X : Plus} aria-expanded={isPaletteOpen} onClick={() => setIsPaletteOpen((v) => !v)}>
+            Add
+          </Button>
+          {isPaletteOpen && (
+            <ul className="mt-1.5 w-40 rounded-lg border border-line bg-white p-1 shadow-md">
+              {PALETTE.map((item) => (
+                <li key={item.type}>
+                  <button type="button" onClick={() => addNode(item)} className="w-full rounded px-2.5 py-1.5 text-left text-xs font-medium text-ink hover:bg-subtle">
+                    {item.label}
+                  </button>
+                </li>
+              ))}
+            </ul>
           )}
-
-          {/* Bottom "Key Idea / Remember This" Card */}
-          {keyIdea && nodes.length > 0 && (
-            <div className="absolute bottom-6 left-1/2 -translate-x-1/2 z-20 pointer-events-none max-w-lg w-[90%] animate-slideUp">
-              <div className="pointer-events-auto p-4 rounded-2xl bg-[#0F172A]/90 text-white backdrop-blur-xl border border-white/10 shadow-2xl flex items-start gap-3">
-                <div className="p-1.5 rounded-xl bg-amber-400/20 text-amber-300 mt-0.5">
-                  <Lightbulb className="w-4 h-4" />
-                </div>
-                <div className="flex-1">
-                  <span className="text-[10px] uppercase font-bold tracking-wider text-amber-300 block">
-                    Key Idea to Remember
-                  </span>
-                  <p className="text-xs text-slate-200 mt-0.5 leading-relaxed font-normal">
-                    {keyIdea}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setKeyIdea('')}
-                  className="p-1 text-slate-400 hover:text-white transition-colors"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* Pristine Empty State Helper */}
-          {nodes.length === 0 && (
-            <div className="absolute inset-0 z-10 flex items-center justify-center pointer-events-none p-6 animate-fadeIn">
-              <div className="text-center max-w-sm pointer-events-auto p-8 rounded-3xl bg-white/80 backdrop-blur-xl border border-black/[0.06] shadow-xl shadow-indigo-500/5 space-y-4">
-                <div className="w-12 h-12 rounded-2xl bg-[#EEF2FF] text-[#4F46E5] flex items-center justify-center mx-auto shadow-xs">
-                  <Sparkles className="w-6 h-6" />
-                </div>
-                <div>
-                  <h3 className="text-sm font-bold text-[#0F172A]">Clean Architecture Canvas</h3>
-                  <p className="text-xs text-[#64748B] mt-1 leading-relaxed">
-                    Select a shape from the left tool palette or let AI generate an intuitive, step-by-step diagram.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setIsAiModalOpen(true)}
-                  className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#4F46E5] to-[#7C3AED] text-white text-xs font-semibold shadow-md shadow-indigo-500/20 active:scale-95 transition-all cursor-pointer flex items-center justify-center gap-2 mx-auto"
-                >
-                  <Sparkles className="w-3.5 h-3.5" />
-                  <span>✦ Generate Teaching Diagram</span>
-                </button>
-              </div>
-            </div>
-          )}
-
-          <ReactFlow
-            nodes={nodes}
-            edges={edges}
-            onNodesChange={onNodesChange}
-            onEdgesChange={onEdgesChange}
-            onConnect={onConnect}
-            onNodeClick={onNodeClick}
-            onPaneClick={onPaneClick}
-            nodeTypes={nodeTypes}
-            fitView
-            className="bg-[#F8FAFC]"
-          >
-            <Background color="#CBD5E1" gap={20} size={1} />
-            <Controls className="!bg-white !border !border-black/[0.08] !shadow-md !rounded-xl overflow-hidden" />
-            <MiniMap
-              nodeColor="#6366F1"
-              maskColor="rgba(241, 245, 249, 0.7)"
-              className="!bg-white !border !border-black/[0.08] !rounded-xl !shadow-md"
-            />
-          </ReactFlow>
         </div>
 
-        {/* Right Node Inspector Panel */}
-        {selectedNode && (
-          <aside className="w-72 sm:w-80 bg-white/95 backdrop-blur-2xl border-l border-black/[0.06] p-5 flex flex-col gap-4 z-20 shadow-xl animate-slideLeft">
-            <div className="flex items-center justify-between border-b border-black/[0.05] pb-3">
-              <span className="text-xs font-bold text-[#0F172A]">Component Inspector</span>
-              <button
-                onClick={() => setSelectedNode(null)}
-                className="p-1 text-[#94A3B8] hover:text-[#0F172A] rounded-lg"
-              >
-                <X className="w-4 h-4" />
-              </button>
+        {isEmpty && !busy && (
+          <div className="pointer-events-none absolute inset-x-0 top-[18%] z-[5] flex justify-center px-6">
+            <div className="pointer-events-auto max-w-md text-center">
+              <h1 className="text-xl font-bold tracking-tight text-ink">Map a system</h1>
+              <p className="mt-1.5 text-sm text-muted">
+                {projects.length > 0 ? 'Pick a project above to draw its architecture from the real code, or describe a system below.' : 'Describe a system below and edit the result by hand or in words.'}
+              </p>
+              <ul className="mt-5 space-y-1.5">
+                {EXAMPLES.map((example) => (
+                  <li key={example}>
+                    <button type="button" onClick={() => setPrompt(example)} className="w-full rounded-md border border-line bg-white px-3 py-2 text-xs text-ink hover:border-faint">
+                      {example}
+                    </button>
+                  </li>
+                ))}
+              </ul>
             </div>
+          </div>
+        )}
 
-            <div className="space-y-3.5 text-xs">
-              <div>
-                <label className="block text-[11px] font-semibold text-[#64748B] uppercase tracking-wider mb-1">
-                  Component Type
-                </label>
-                <select
-                  value={selectedNode.type || 'archNode'}
-                  onChange={(e) => {
-                    const newType = e.target.value;
-                    setNodes((nds) =>
-                      nds.map((n) => (n.id === selectedNode.id ? { ...n, type: newType } : n))
-                    );
-                    setSelectedNode((prev) => (prev ? { ...prev, type: newType } : null));
-                  }}
-                  className="w-full px-3 py-2 bg-[#F8FAFC] border border-black/[0.06] rounded-xl text-xs text-[#0F172A] outline-none focus:bg-white focus:border-[#6366F1]"
-                >
-                  <option value="archNode">Service / Component Card</option>
-                  <option value="circleNode">Circle / User Actor</option>
-                  <option value="decisionNode">Diamond / Decision Branch</option>
-                  <option value="dbNode">Database Cylinder</option>
-                  <option value="queueNode">Message Queue / Stream</option>
-                  <option value="rectNode">Structural Rectangle</option>
-                  <option value="noteNode">Sticky Note</option>
-                  <option value="cloudGroup">Cloud VPC Group</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-semibold text-[#64748B] uppercase tracking-wider mb-1">
-                  Human Name (Level 1)
-                </label>
-                <input
-                  type="text"
-                  value={selectedNode.data.label || ''}
-                  onChange={(e) => handleUpdateNode('label', e.target.value)}
-                  placeholder="e.g. Load Balancer"
-                  className="w-full px-3 py-2 bg-[#F8FAFC] border border-black/[0.06] rounded-xl text-xs text-[#0F172A] outline-none focus:bg-white focus:border-[#6366F1]"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-semibold text-[#64748B] uppercase tracking-wider mb-1">
-                  Why It Exists / Role (Level 2)
-                </label>
-                <textarea
-                  rows={2}
-                  value={selectedNode.data.subtitle || ''}
-                  onChange={(e) => handleUpdateNode('subtitle', e.target.value)}
-                  placeholder="e.g. Distributes traffic across servers for high availability"
-                  className="w-full px-3 py-2 bg-[#F8FAFC] border border-black/[0.06] rounded-xl text-xs text-[#0F172A] outline-none focus:bg-white focus:border-[#6366F1] resize-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-semibold text-[#64748B] uppercase tracking-wider mb-1">
-                  Tech Implementation (Level 3)
-                </label>
-                <input
-                  type="text"
-                  value={selectedNode.data.techBadge || ''}
-                  onChange={(e) => handleUpdateNode('techBadge', e.target.value)}
-                  placeholder="e.g. AWS ALB / Nginx"
-                  className="w-full px-3 py-2 bg-[#F8FAFC] border border-black/[0.06] rounded-xl text-xs text-[#0F172A] outline-none focus:bg-white focus:border-[#6366F1]"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="block text-[11px] font-semibold text-[#64748B] uppercase tracking-wider mb-1">
-                    Step Flow
-                  </label>
-                  <input
-                    type="number"
-                    value={selectedNode.data.step || ''}
-                    onChange={(e) => handleUpdateNode('step', parseInt(e.target.value) || '')}
-                    placeholder="1, 2, 3..."
-                    className="w-full px-3 py-2 bg-[#F8FAFC] border border-black/[0.06] rounded-xl text-xs text-[#0F172A] outline-none focus:bg-white focus:border-[#6366F1]"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-semibold text-[#64748B] uppercase tracking-wider mb-1">
-                    Tech Icon
-                  </label>
-                  <select
-                    value={selectedNode.data.technology || 'generic'}
-                    onChange={(e) => handleUpdateNode('technology', e.target.value)}
-                    className="w-full px-3 py-2 bg-[#F8FAFC] border border-black/[0.06] rounded-xl text-xs text-[#0F172A] outline-none focus:bg-white focus:border-[#6366F1]"
-                  >
-                    <option value="react">React / Next.js</option>
-                    <option value="nodejs">Node.js Express</option>
-                    <option value="python">Python FastAPI</option>
-                    <option value="go">Go Microservice</option>
-                    <option value="postgres">PostgreSQL DB</option>
-                    <option value="mongodb">MongoDB Cluster</option>
-                    <option value="redis">Redis Cache</option>
-                    <option value="kafka">Apache Kafka</option>
-                    <option value="docker">Docker Container</option>
-                    <option value="kubernetes">Kubernetes</option>
-                    <option value="aws">AWS Cloud</option>
-                    <option value="nginx">Nginx Balancer</option>
-                    <option value="graphql">GraphQL Gateway</option>
-                    <option value="generic">Generic Service</option>
+        {(selectedNode || selectedEdge) && (
+          <aside aria-label="Selected item" className="absolute inset-x-3 bottom-28 z-10 max-h-[46%] overflow-y-auto rounded-lg border border-line bg-white p-4 shadow-md sm:inset-x-auto sm:bottom-auto sm:right-14 sm:top-3 sm:max-h-[calc(100%-9rem)] sm:w-64">
+            {selectedNode ? (
+              <div key={selectedNode.id} className="space-y-3">
+                <Field label="Name">
+                  <input value={selectedNode.data.label} onChange={(e) => updateNode('label', e.target.value)} className={inputClass} />
+                </Field>
+                <Field label="Description">
+                  <textarea rows={2} value={selectedNode.data.subtitle} onChange={(e) => updateNode('subtitle', e.target.value)} className={inputClass} />
+                </Field>
+                <Field label="Type">
+                  <select value={selectedNode.type} onChange={(e) => changeType(e.target.value)} className={inputClass}>
+                    {PALETTE.map((item) => (
+                      <option key={item.type} value={item.type}>
+                        {item.label}
+                      </option>
+                    ))}
                   </select>
-                </div>
+                </Field>
+                {['archNode', 'dbNode', 'queueNode'].includes(selectedNode.type) && (
+                  <>
+                    <Field label="Technology">
+                      <input value={selectedNode.data.techBadge} onChange={(e) => updateNode('techBadge', e.target.value)} placeholder="Redis 7" className={inputClass} />
+                    </Field>
+                    {selectedNode.type === 'archNode' && (
+                      <Field label="Icon">
+                        <select value={selectedNode.data.technology} onChange={(e) => updateNode('technology', e.target.value)} className={inputClass}>
+                          {TECHNOLOGIES.map((t) => (
+                            <option key={t}>{t}</option>
+                          ))}
+                        </select>
+                      </Field>
+                    )}
+                    <div className="flex gap-2" role="group" aria-label="Colour">
+                      {Object.entries(NODE_COLORS).map(([name, value]) => (
+                        <button
+                          key={name}
+                          type="button"
+                          aria-label={name}
+                          aria-pressed={selectedNode.data.color === name}
+                          onClick={() => updateNode('color', name)}
+                          className={`h-5 w-5 rounded-full ${selectedNode.data.color === name ? 'ring-2 ring-ink ring-offset-2' : ''}`}
+                          style={{ backgroundColor: value }}
+                        />
+                      ))}
+                    </div>
+                  </>
+                )}
               </div>
-
-              <div>
-                <label className="block text-[11px] font-semibold text-[#64748B] uppercase tracking-wider mb-1">
-                  Color Accent
-                </label>
-                <div className="flex items-center gap-2 pt-1">
-                  {['indigo', 'emerald', 'cyan', 'rose', 'amber', 'slate'].map((color) => (
-                    <button
-                      key={color}
-                      type="button"
-                      onClick={() => handleUpdateNode('color', color)}
-                      className={`w-6 h-6 rounded-full border-2 transition-transform ${
-                        selectedNode.data.color === color ? 'scale-110 border-black' : 'border-transparent'
-                      }`}
-                      style={{
-                        backgroundColor:
-                          color === 'indigo'
-                            ? '#6366F1'
-                            : color === 'emerald'
-                            ? '#10B981'
-                            : color === 'cyan'
-                            ? '#06B6D4'
-                            : color === 'rose'
-                            ? '#F43F5E'
-                            : color === 'amber'
-                            ? '#F59E0B'
-                            : '#64748B'
-                      }}
-                    />
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            <div className="mt-auto pt-4 border-t border-black/[0.05]">
-              <button
-                type="button"
-                onClick={handleDeleteNode}
-                className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-[#FFF2F2] hover:bg-[#FFE5E5] text-[#D70015] text-xs font-semibold transition-all cursor-pointer"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                <span>Delete Component</span>
-              </button>
-            </div>
+            ) : (
+              <Field label="Connection label">
+                <input key={selectedEdge.id} value={selectedEdge.label || ''} onChange={(e) => updateEdge(e.target.value)} placeholder="POST /orders" className={inputClass} />
+              </Field>
+            )}
+            <Button variant="danger" icon={Trash2} onClick={removeSelected} className="mt-4 w-full">
+              Delete
+            </Button>
           </aside>
         )}
 
-        {/* Collapsible Floating AI Canvas Chat Assistant Drawer */}
-        {isChatOpen && (
-          <aside className="w-80 sm:w-96 bg-white/95 backdrop-blur-2xl border-l border-black/[0.06] flex flex-col z-30 shadow-2xl animate-slideLeft">
-            {/* Chat Drawer Header */}
-            <div className="p-4 border-b border-black/[0.05] flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <div className="w-6 h-6 rounded-lg bg-[#EEF2FF] text-[#4F46E5] flex items-center justify-center">
-                  <Bot className="w-3.5 h-3.5" />
-                </div>
-                <div>
-                  <h4 className="text-xs font-bold text-[#0F172A]">Aethria Canvas Copilot</h4>
-                  <p className="text-[10px] text-[#94A3B8]">Discuss & modify your architecture</p>
-                </div>
-              </div>
-              <button
-                onClick={() => setIsChatOpen(false)}
-                className="p-1 text-[#94A3B8] hover:text-[#0F172A] rounded-lg"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {/* Chat Transcript */}
-            <div ref={chatScrollRef} className="flex-1 overflow-y-auto p-4 space-y-3 text-xs">
-              {chatMessages.map((msg) => (
-                <div
-                  key={msg.id}
-                  className={`flex flex-col ${msg.role === 'user' ? 'items-end' : 'items-start'}`}
-                >
-                  <div
-                    className={`max-w-[85%] p-3 rounded-2xl leading-relaxed ${
-                      msg.role === 'user'
-                        ? 'bg-[#0F172A] text-white rounded-tr-xs'
-                        : 'bg-[#F8FAFC] border border-black/[0.05] text-[#0F172A] rounded-tl-xs'
-                    }`}
-                  >
-                    {msg.content}
-                  </div>
-                </div>
-              ))}
-              {isChatLoading && (
-                <div className="flex items-center gap-2 text-[#6366F1] text-xs p-2">
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  <span>Aethria is thinking...</span>
-                </div>
-              )}
-            </div>
-
-            {/* Chat Input Bar */}
-            <form onSubmit={handleSendChatMessage} className="p-3 border-t border-black/[0.05] bg-white">
-              <div className="flex items-center gap-2 bg-[#F8FAFC] border border-black/[0.06] rounded-2xl px-3 py-1.5 focus-within:border-[#6366F1] focus-within:ring-2 focus-within:ring-[#6366F1]/10 transition-all">
-                <input
-                  type="text"
-                  value={chatInput}
-                  onChange={(e) => setChatInput(e.target.value)}
-                  placeholder="Ask a question or request a component..."
-                  className="flex-1 bg-transparent text-xs text-[#0F172A] placeholder:text-[#94A3B8] outline-none"
-                  disabled={isChatLoading}
-                />
-                <button
-                  type="submit"
-                  disabled={!chatInput.trim() || isChatLoading}
-                  className="p-1.5 rounded-xl bg-[#0F172A] hover:bg-black text-white disabled:opacity-30 cursor-pointer"
-                >
-                  <Send className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </form>
-          </aside>
-        )}
-      </div>
-
-      {/* AI Diagram Generation Modal with Teaching Prompts */}
-      {isAiModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-md animate-fadeIn">
-          <div className="relative w-full max-w-lg rounded-3xl bg-white border border-black/[0.08] shadow-2xl p-6 text-left animate-slideUp">
-            <div className="flex items-center justify-between mb-3">
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-[#6366F1] to-[#8B5CF6] text-white flex items-center justify-center shadow-xs">
-                  <Sparkles className="w-4 h-4" />
-                </div>
-                <div>
-                  <h3 className="text-sm font-bold text-[#0F172A]">AI Teaching Diagram Generator</h3>
-                  <p className="text-[11px] text-[#64748B]">Generates step-by-step beginner understandable flows with shapes</p>
-                </div>
-              </div>
-              <button
-                onClick={() => setIsAiModalOpen(false)}
-                className="p-1 text-[#94A3B8] hover:text-[#0F172A]"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {generationError && (
-              <div className="p-2.5 bg-[#FFF2F2] border border-[#FF3B30]/20 rounded-xl text-xs text-[#D70015] mb-3">
-                {generationError}
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex justify-center p-3">
+          <div className="pointer-events-auto w-full max-w-2xl space-y-2">
+            {error && (
+              <Notice tone="danger" onDismiss={() => setError('')}>
+                {error}
+              </Notice>
+            )}
+            {answer && (
+              <div className="relative max-h-64 overflow-y-auto rounded-lg border border-line bg-white px-4 py-2 pr-10 shadow-md">
+                <IconButton icon={X} label="Close answer" onClick={() => setAnswer('')} className="absolute right-1.5 top-1.5" />
+                <FormattedMessage content={answer} isAssistant />
               </div>
             )}
-
-            <form onSubmit={handleGenerateAiDiagram} className="space-y-4">
-              <div>
-                <textarea
-                  rows={3}
-                  value={aiPrompt}
-                  onChange={(e) => setAiPrompt(e.target.value)}
-                  placeholder="e.g. How does user authentication work with JWT verification, database lookup, and caching?"
-                  className="w-full p-3.5 bg-[#F8FAFC] border border-black/[0.08] rounded-2xl text-xs text-[#0F172A] placeholder:text-[#94A3B8] outline-none focus:bg-white focus:border-[#6366F1] focus:ring-4 focus:ring-[#6366F1]/10 resize-none font-normal leading-relaxed"
-                  disabled={isGenerating}
-                />
+            {busy ? (
+              <div role="status" className="flex items-center gap-2 rounded-lg border border-line bg-white px-4 py-3 text-xs font-medium text-muted shadow-md">
+                <Loader2 className="h-4 w-4 animate-spin" />
+                {busy}
               </div>
-
-              {/* Teaching Concept Prompts */}
-              <div className="space-y-1.5">
-                <span className="text-[10px] font-bold text-[#94A3B8] uppercase tracking-wider">
-                  Teaching Examples
-                </span>
-                <div className="flex flex-wrap gap-1.5">
-                  {[
-                    'User request with Load Balancer, Cache Hit/Miss decision, and Database',
-                    'JWT Auth Flow with User actor, Token Decision check, and Postgres DB',
-                    'How an asynchronous payment order processes via Kafka queue and workers',
-                    'How an AI RAG pipeline answers questions from documents'
-                  ].map((preset, idx) => (
-                    <button
-                      key={idx}
-                      type="button"
-                      onClick={() => setAiPrompt(preset)}
-                      className="text-[11px] px-2.5 py-1 rounded-lg bg-[#F1F5F9] hover:bg-[#EEF2FF] hover:text-[#4F46E5] text-[#64748B] transition-colors cursor-pointer text-left"
-                    >
-                      {preset}
-                    </button>
-                  ))}
+            ) : (
+              <form onSubmit={submit} className="rounded-lg border border-line bg-white p-2 shadow-md focus-within:border-accent">
+                {!isEmpty && meta.keyIdea && <p className="px-2 pb-1.5 text-2xs text-muted">{meta.keyIdea}</p>}
+                <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
+                  {!isEmpty && (
+                    <Tabs
+                      label="Prompt mode"
+                      value={mode}
+                      onChange={setMode}
+                      options={[
+                        { id: 'edit', label: 'Change' },
+                        { id: 'ask', label: 'Ask' }
+                      ]}
+                    />
+                  )}
+                  <input
+                    value={prompt}
+                    onChange={(e) => setPrompt(e.target.value)}
+                    placeholder={isEmpty ? 'Describe the system to map' : mode === 'ask' ? 'Where is the single point of failure?' : 'Add a Redis cache in front of the database'}
+                    aria-label="Prompt"
+                    className="h-8 min-w-0 flex-1 bg-transparent px-2 text-sm outline-none placeholder:text-faint"
+                  />
+                  <button type="submit" aria-label="Send" disabled={!prompt.trim()} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-accent text-white hover:bg-accent-strong disabled:opacity-40">
+                    <ArrowUp className="h-4 w-4" />
+                  </button>
                 </div>
-              </div>
-
-              <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-black/[0.04]">
-                <button
-                  type="button"
-                  onClick={() => setIsAiModalOpen(false)}
-                  className="px-4 py-2 rounded-xl text-xs font-medium text-[#64748B] hover:bg-[#F1F5F9] transition-all cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isGenerating || !aiPrompt.trim()}
-                  className="px-5 py-2 rounded-xl bg-gradient-to-r from-[#4F46E5] to-[#7C3AED] hover:from-[#4338CA] hover:to-[#6D28D9] text-white text-xs font-semibold shadow-md active:scale-95 transition-all flex items-center gap-2 cursor-pointer disabled:opacity-50"
-                >
-                  {isGenerating ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
-                  <span>{isGenerating ? 'Synthesizing Flow with Shapes...' : 'Generate Diagram'}</span>
-                </button>
-              </div>
-            </form>
+              </form>
+            )}
           </div>
         </div>
-      )}
+      </div>
     </div>
   );
 }

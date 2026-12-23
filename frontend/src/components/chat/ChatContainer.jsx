@@ -38,7 +38,7 @@ export default function ChatContainer({
 
   return (
     <section id="chat-section" className="pb-16 px-4 sm:px-6 max-w-4xl mx-auto">
-      <div className="rounded-[28px] bg-white border border-black/[0.08] shadow-[0_20px_60px_-15px_rgba(0,0,0,0.06),0_1px_3px_rgba(0,0,0,0.02)] backdrop-blur-xl overflow-hidden flex flex-col">
+      <div className="rounded-xl bg-white border border-black/[0.08] shadow-sm backdrop-blur-xl overflow-hidden flex flex-col">
         
         {/* Chat Header with Voice Model Switcher */}
         <ChatHeader
@@ -60,7 +60,7 @@ export default function ChatContainer({
         {/* Message Thread Container */}
         <div
           ref={chatScrollRef}
-          className="p-6 sm:p-8 space-y-6 max-h-[480px] overflow-y-auto bg-gradient-to-b from-white to-[#FBFBFD] overscroll-contain"
+          className="p-6 sm:p-8 space-y-6 max-h-[480px] overflow-y-auto bg-gradient-to-b from-white to-subtle overscroll-contain"
         >
           {messages.map((msg) => (
             <MessageBubble
@@ -75,12 +75,12 @@ export default function ChatContainer({
           {/* Loading Indicator */}
           {isLoading && (
             <div className="flex flex-col items-start gap-1.5">
-              <div className="flex items-center gap-2 px-1 text-[11px] text-[#86868B]">
-                <span className="font-medium text-[#1D1D1F]">VoiceBox AI</span>
+              <div className="flex items-center gap-2 px-1 text-2xs text-faint">
+                <span className="font-medium text-ink">VoiceBox AI</span>
                 <span>&middot;</span>
                 <span>Generating</span>
               </div>
-              <div className="rounded-2xl p-4 bg-[#F5F5F7] border border-black/[0.04] flex items-center gap-3 text-sm text-[#86868B]">
+              <div className="rounded-lg p-4 bg-subtle border border-black/[0.04] flex items-center gap-3 text-sm text-faint">
                 <Loader2 className="w-4 h-4 animate-spin text-[#0071E3]" />
                 <span>Generating answer via Groq...</span>
               </div>
@@ -90,7 +90,7 @@ export default function ChatContainer({
 
         {/* Error Notification */}
         {errorMessage && (
-          <div className="px-6 py-2.5 bg-[#FFF2F2] border-t border-[#FF3B30]/20 text-xs text-[#D70015] flex items-center justify-between">
+          <div className="px-6 py-2.5 bg-danger-soft border-t border-danger/20 text-xs text-danger flex items-center justify-between">
             <span>{errorMessage}</span>
             <button
               onClick={onDismissError}

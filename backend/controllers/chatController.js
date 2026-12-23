@@ -50,7 +50,7 @@ CORE PRINCIPLES & MODULAR CODE ARCHITECTURE:
       model,
       fallbackModel: "openai/gpt-oss-20b",
       temperature,
-      max_tokens: Math.min(max_tokens, 4096)
+      max_tokens: Math.min(Math.max(1, Number(max_tokens) || 2048), 4096)
     });
 
     const reply = completion.choices[0]?.message?.content || "No response generated.";
@@ -62,7 +62,7 @@ CORE PRINCIPLES & MODULAR CODE ARCHITECTURE:
         content: reply
       },
       model: selectedModel,
-      activeKeyIndex,
+      finishReason: completion.choices[0]?.finish_reason,
       usage: completion.usage
     });
   } catch (error) {
@@ -130,10 +130,10 @@ export const transcribeAudio = async (req, res) => {
       return res.status(500).json({ error: "Groq API key not configured on server." });
     }
 
-    const cleanBase64 = audioBase64.replace(/^data:audio\/\w+;base64,/, "");
+    const cleanBase64 = String(audioBase64).replace(/^data:[^,]*,/, "");
     const buffer = Buffer.from(cleanBase64, "base64");
 
-    const ext = format.startsWith(".") ? format : `.${format}`;
+    const ext = `.${String(format).replace(/[^a-z0-9]/gi, "").slice(0, 8) || "m4a"}`;
     tmpFilePath = path.join(os.tmpdir(), `aethria_rec_${Date.now()}_${Math.random().toString(36).slice(2)}${ext}`);
     await fs.promises.writeFile(tmpFilePath, buffer);
 
@@ -153,7 +153,7 @@ export const transcribeAudio = async (req, res) => {
     });
   } catch (error) {
     console.error("Whisper Transcription Error:", error);
-    return res.status(500).json({ error: error.message || "Failed to transcribe audio." });
+    return res.status(500).json({ error: "Could not transcribe the recording. Try again in a moment." });
   } finally {
     if (tmpFilePath && fs.existsSync(tmpFilePath)) {
       try {

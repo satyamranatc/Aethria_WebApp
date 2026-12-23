@@ -8,6 +8,7 @@ class RemoteSocketService {
     this.listeners = new Map();
     this.isConnected = false;
     this.hasDesktopPeer = false;
+    this.token = null;
   }
 
   setServerUrl(url) {
@@ -16,7 +17,7 @@ class RemoteSocketService {
     if (!formatted.startsWith('http://') && !formatted.startsWith('https://')) {
       formatted = 'http://' + formatted;
     }
-    this.serverUrl = formatted;
+    this.serverUrl = formatted.replace(/\/+$/, '');
   }
 
   setRoomId(roomId) {
@@ -24,7 +25,9 @@ class RemoteSocketService {
     this.currentRoomId = roomId.trim().toUpperCase();
   }
 
-  connect(customUrl = null, customRoom = null) {
+  // The server pairs a phone and a desktop only when both use the same account
+  connect(customUrl, customRoom, token) {
+    this.token = token;
     if (customUrl) this.setServerUrl(customUrl);
     if (customRoom) this.setRoomId(customRoom);
 
@@ -35,8 +38,8 @@ class RemoteSocketService {
     console.log(`[RemoteSocket] Connecting to ${this.serverUrl}...`);
 
     this.socket = io(this.serverUrl, {
+      auth: { token: this.token },
       transports: ['websocket', 'polling'],
-      reconnectionAttempts: 10,
       reconnectionDelay: 1000,
       timeout: 10000
     });
