@@ -1,35 +1,88 @@
 @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap');
 @import "tailwindcss";
 
+/* ---------------------------------------------------------------------------
+   Design tokens. Change --color-accent here to re-brand the whole app.
+   --------------------------------------------------------------------------- */
+@theme {
+  --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --color-ink: #16181d;
+  --color-muted: #545b67;
+  --color-faint: #6f7682;
+  --color-canvas: #f7f8f9;
+  --color-subtle: #f1f3f5;
+  --color-line: #e3e6ea;
+
+  --color-accent: #4f46e5;
+  --color-accent-strong: #4338ca;
+  --color-accent-soft: #eef0fe;
+
+  --color-ok: #15803d;
+  --color-ok-soft: #e9f7ee;
+  --color-warn: #a34a08;
+  --color-warn-soft: #fdf3e3;
+  --color-danger: #c2261c;
+  --color-danger-soft: #fdeeec;
+
+  --text-2xs: 0.75rem;
+  --text-2xs--line-height: 1.4;
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: 1.5;
+}
+
 :root {
-  --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif;
-  --font-mono: 'JetBrains Mono', monospace;
-  --aethria-bg: #FBFBFD;
-  --aethria-ink: #1D1D1F;
-  --aethria-muted: #6E6E73;
-  --aethria-faint: #86868B;
-  --aethria-brand: #4F46E5;
-  --aethria-brand-bright: #6366F1;
-  --aethria-surface: #F5F5F7;
+  --aethria-bg: #fbfbfd;
+  --aethria-ink: #1d1d1f;
+  --aethria-muted: #6e6e73;
+  --aethria-faint: #86868b;
+  --aethria-brand: var(--color-accent);
+  --aethria-brand-bright: #6366f1;
+  --aethria-surface: #f5f5f7;
 }
 
 body {
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  background-color: var(--aethria-bg);
-  color: var(--aethria-ink);
+  background-color: var(--color-canvas);
+  color: var(--color-ink);
 }
 
-/* Universal Apple Minimalist Scrollbar */
+button:not(:disabled),
+select:not(:disabled) {
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 1px;
+}
+textarea:focus-visible,
+input:focus-visible {
+  outline: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Scrollbars */
 * {
   scrollbar-width: thin;
   scrollbar-color: rgba(0, 0, 0, 0.12) transparent;
 }
 
 ::-webkit-scrollbar {
-  width: 5px;
-  height: 5px;
+  width: 8px;
+  height: 8px;
 }
 
 ::-webkit-scrollbar-track {
@@ -193,3 +246,33 @@ pre[class*="language-"] {
   cursor: help;
 }
 
+
+/* Light syntax theme for the editor and diffs */
+.code-light { font-variant-ligatures: none; }
+.code-light .token.comment,
+.code-light .token.prolog,
+.code-light .token.doctype,
+.code-light .token.cdata { color: #6b7280; }
+.code-light .token.punctuation { color: #4b5563; }
+.code-light .token.property,
+.code-light .token.tag,
+.code-light .token.boolean,
+.code-light .token.number,
+.code-light .token.constant,
+.code-light .token.symbol { color: #b4231a; }
+.code-light .token.selector,
+.code-light .token.attr-name,
+.code-light .token.string,
+.code-light .token.char,
+.code-light .token.builtin { color: #0a6b3d; }
+.code-light .token.operator,
+.code-light .token.entity,
+.code-light .token.url { color: #374151; }
+.code-light .token.atrule,
+.code-light .token.attr-value,
+.code-light .token.keyword { color: #5b34c9; font-weight: 500; }
+.code-light .token.function,
+.code-light .token.class-name { color: #1d4ed8; }
+.code-light .token.regex,
+.code-light .token.important,
+.code-light .token.variable { color: #a34a08; }

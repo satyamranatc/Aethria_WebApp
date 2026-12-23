@@ -18,16 +18,11 @@ import { initVoiceStudioSockets } from "./sockets/voiceStudioSocket.js";
 
 dotenv.config();
 
-// Production JWT security check
-if (process.env.NODE_ENV === "production" && (!process.env.JWT_SECRET || process.env.JWT_SECRET === "voicebox_jwt_fallback_key")) {
-  console.warn("⚠️ [SECURITY WARNING]: JWT_SECRET is not configured or using fallback key in production. Please set a strong JWT_SECRET.");
-}
-
 const app = express();
 const httpServer = http.createServer(app);
 const PORT = process.env.PORT || 5000;
 
-// Initialize Socket.io with permissive CORS for local React Native & Web pairing
+// Any origin may connect (the phone app has none), but every socket must carry a valid user token
 const io = new Server(httpServer, {
   cors: {
     origin: "*",
@@ -74,7 +69,8 @@ const aiLimiter = rateLimit({
 
 const generalLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 500,
+  // One open VS Code window and one web tab already poll about 200 times in 15 minutes
+  max: 3000,
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: "Too many requests. Please try again later." }
@@ -123,7 +119,9 @@ app.get("/", (req, res) => {
 });
 
 // API Routes with tailored rate limiting
-app.use("/api/auth", authLimiter, authRoutes);
+// Only sign-in attempts are limited. "/me" runs on every page load.
+app.use(["/api/auth/login", "/api/auth/register"], authLimiter);
+app.use("/api/auth", authRoutes);
 app.use("/api/conversations", conversationRoutes);
 app.use("/api/chat", aiLimiter, chatRoutes);
 app.use("/api/tts", aiLimiter, ttsRoutes);

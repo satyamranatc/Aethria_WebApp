@@ -1,9 +1,10 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import * as crypto from 'crypto';
+import { execFile } from 'child_process';
 import { ProjectScanResult, ProjectFileManifest, ProjectStats } from './types';
 
-const IGNORED_DIRS = new Set([
+export const IGNORED_DIRS = new Set([
   'node_modules',
   '.git',
   '.next',
@@ -38,6 +39,27 @@ const SENSITIVE_EXTENSIONS = new Set([
 
 const MAX_FILE_SIZE_BYTES = 1.5 * 1024 * 1024; // 1.5 MB limit per individual file
 
+/** Files Git would track. Null outside a repository or when Git is not installed. */
+function listGitFiles(rootPath: string): Promise<{ files: Set<string>; dirs: Set<string> } | null> {
+  return new Promise((resolve) => {
+    execFile(
+      'git',
+      ['ls-files', '--cached', '--others', '--exclude-standard', '-z'],
+      { cwd: rootPath, maxBuffer: 64 * 1024 * 1024 },
+      (error, stdout) => {
+        if (error) return resolve(null);
+        const files = new Set(stdout.split('\0').filter(Boolean));
+        const dirs = new Set<string>();
+        for (const file of files) {
+          const parts = file.split('/');
+          for (let i = 1; i < parts.length; i++) dirs.add(parts.slice(0, i).join('/'));
+        }
+        resolve({ files, dirs });
+      }
+    );
+  });
+}
+
 export async function scanWorkspace(rootPath: string): Promise<ProjectScanResult> {
   const projectName = path.basename(rootPath);
   const files: ProjectFileManifest[] = [];
@@ -67,6 +89,9 @@ export async function scanWorkspace(rootPath: string): Promise<ProjectScanResult
     }
   } catch (e) {}
 
+  // Respect .gitignore when this is a Git repository
+  const git = await listGitFiles(rootPath);
+
   // Recursive directory crawler
   function crawl(currentDir: string, relativeDir: string = '') {
     if (!fs.existsSync(currentDir)) return;
@@ -86,8 +111,12 @@ export async function scanWorkspace(rootPath: string): Promise<ProjectScanResult
         if (IGNORED_DIRS.has(entry.name) || entry.name.startsWith('.')) {
           continue;
         }
+        if (git && !git.dirs.has(relPath)) continue;
         crawl(fullPath, relPath);
       } else if (entry.isFile()) {
+        // .env files are usually ignored. Only their key names are read below.
+        if (git && !git.files.has(relPath) && !lowerName.startsWith('.env')) continue;
+
         const ext = path.extname(entry.name).toLowerCase();
         const stat = fs.statSync(fullPath);
 

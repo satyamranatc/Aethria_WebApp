@@ -5,6 +5,10 @@ export function useSpeechRecognition({ onResult } = {}) {
   const [transcript, setTranscript] = useState('');
   const [isSupported, setIsSupported] = useState(false);
   const recognitionRef = useRef(null);
+  const onResultRef = useRef(onResult);
+  useEffect(() => {
+    onResultRef.current = onResult;
+  });
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -21,7 +25,7 @@ export function useSpeechRecognition({ onResult } = {}) {
             .map(result => result[0].transcript)
             .join('');
           setTranscript(currentTranscript);
-          if (onResult) onResult(currentTranscript);
+          onResultRef.current?.(currentTranscript);
         };
 
         recognition.onerror = (event) => {
@@ -36,7 +40,7 @@ export function useSpeechRecognition({ onResult } = {}) {
         recognitionRef.current = recognition;
       }
     }
-  }, [onResult]);
+  }, []);
 
   const startListening = useCallback(() => {
     if (!recognitionRef.current) return false;

@@ -44,7 +44,7 @@ export default function DiffReviewPanel({
   const proposedLines = sanitizeCodeContent(activeChange?.proposedContent || '').split('\n');
 
   return (
-    <div className="h-[78vh] flex flex-col rounded-3xl bg-white border border-black/[0.06] shadow-sm overflow-hidden">
+    <div className="h-[78vh] flex flex-col rounded-xl bg-white border border-black/[0.06] shadow-sm overflow-hidden">
       {/* Header Bar */}
       <div className="p-4 px-6 border-b border-black/[0.06] flex items-center justify-between bg-white flex-shrink-0">
         <div className="flex items-center gap-3">
@@ -52,13 +52,13 @@ export default function DiffReviewPanel({
             <GitCommit className="w-4 h-4" />
           </div>
           <div>
-            <h3 className="text-sm font-bold text-[#1D1D1F] flex items-center gap-2">
+            <h3 className="text-sm font-bold text-ink flex items-center gap-2">
               <span>Agentic Change Proposals & Diffs</span>
-              <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">
+              <span className="text-2xs font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">
                 {changes.filter((c) => c.status === 'pending').length} Pending Review
               </span>
             </h3>
-            <p className="text-xs text-[#6E6E73]">
+            <p className="text-xs text-muted">
               Review AI-proposed code changes before hot-applying to your cloud repository and VS Code
             </p>
           </div>
@@ -66,15 +66,15 @@ export default function DiffReviewPanel({
 
         <div className="flex items-center gap-2">
           {/* Status Filter Tabs */}
-          <div className="flex items-center bg-[#F1F5F9] p-1 rounded-xl text-xs font-medium text-[#64748B]">
+          <div className="flex items-center bg-subtle p-1 rounded-xl text-xs font-medium text-muted">
             {['pending', 'applied', 'rejected', 'all'].map((tab) => (
               <button
                 key={tab}
                 onClick={() => setFilter(tab)}
                 className={`px-3 py-1 rounded-lg capitalize transition-all cursor-pointer ${
                   filter === tab
-                    ? 'bg-white text-[#0F172A] font-semibold shadow-2xs'
-                    : 'hover:text-[#0F172A]'
+                    ? 'bg-white text-ink font-semibold shadow-2xs'
+                    : 'hover:text-ink'
                 }`}
               >
                 {tab}
@@ -85,7 +85,7 @@ export default function DiffReviewPanel({
           <button
             onClick={onRefresh}
             disabled={isLoading}
-            className="p-2 rounded-xl border border-black/[0.06] hover:bg-[#F8FAFC] text-[#64748B] transition-all cursor-pointer"
+            className="p-2 rounded-xl border border-black/[0.06] hover:bg-subtle text-muted transition-all cursor-pointer"
             title="Refresh changes"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
@@ -96,11 +96,11 @@ export default function DiffReviewPanel({
       {/* Main Diff Body */}
       {filteredChanges.length === 0 ? (
         <div className="flex-1 flex flex-col items-center justify-center p-12 text-center space-y-3">
-          <div className="w-12 h-12 rounded-2xl bg-slate-50 text-slate-400 flex items-center justify-center border border-slate-200">
+          <div className="w-12 h-12 rounded-lg bg-slate-50 text-slate-400 flex items-center justify-center border border-slate-200">
             <CheckCircle2 className="w-6 h-6 text-emerald-500" />
           </div>
-          <h4 className="text-sm font-bold text-[#1D1D1F]">No {filter} change proposals</h4>
-          <p className="text-xs text-[#64748B] max-w-sm">
+          <h4 className="text-sm font-bold text-ink">No {filter} change proposals</h4>
+          <p className="text-xs text-muted max-w-sm">
             {filter === 'pending'
               ? 'All AI change proposals have been reviewed. Ask the AI Copilot to plan new changes or refactors.'
               : `There are currently no changes in "${filter}" status.`}
@@ -109,7 +109,7 @@ export default function DiffReviewPanel({
       ) : (
         <div className="flex-1 grid grid-cols-12 overflow-hidden">
           {/* Left Column: Proposals List */}
-          <div className="col-span-12 md:col-span-4 border-r border-black/[0.06] overflow-y-auto p-3 space-y-2 bg-[#FAFBFD]">
+          <div className="col-span-12 md:col-span-4 border-r border-black/[0.06] overflow-y-auto p-3 space-y-2 bg-subtle">
             {filteredChanges.map((change) => {
               const isSelected = activeChange?._id === change._id;
               const isPending = change.status === 'pending';
@@ -119,20 +119,20 @@ export default function DiffReviewPanel({
                 <div
                   key={change._id}
                   onClick={() => onSelectChange(change)}
-                  className={`p-3.5 rounded-2xl border transition-all cursor-pointer space-y-2 ${
+                  className={`p-3.5 rounded-lg border transition-all cursor-pointer space-y-2 ${
                     isSelected
-                      ? 'bg-white border-[#6366F1] shadow-sm ring-1 ring-[#6366F1]/20'
+                      ? 'bg-white border-accent shadow-sm ring-1 ring-accent/20'
                       : 'bg-white/80 border-black/[0.05] hover:bg-white hover:border-black/[0.1] shadow-2xs'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-mono font-bold text-[#1D1D1F] truncate flex items-center gap-1.5">
+                    <span className="text-2xs font-mono font-bold text-ink truncate flex items-center gap-1.5">
                       <FileCode className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
                       <span className="truncate">{change.path}</span>
                     </span>
 
                     <span
-                      className={`text-[9px] uppercase font-bold px-1.5 py-0.5 rounded-md ${
+                      className={`text-2xs uppercase font-bold px-1.5 py-0.5 rounded-md ${
                         change.type === 'create'
                           ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                           : change.type === 'delete'
@@ -144,11 +144,11 @@ export default function DiffReviewPanel({
                     </span>
                   </div>
 
-                  <p className="text-xs text-[#64748B] line-clamp-2 leading-relaxed">
+                  <p className="text-xs text-muted line-clamp-2 leading-relaxed">
                     {change.description || 'AI suggested code modification'}
                   </p>
 
-                  <div className="flex items-center justify-between text-[10px] text-[#94A3B8] pt-1 border-t border-black/[0.03]">
+                  <div className="flex items-center justify-between text-2xs text-faint pt-1 border-t border-black/[0.03]">
                     <span className="flex items-center gap-1">
                       <Clock className="w-3 h-3" />
                       {new Date(change.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
@@ -178,11 +178,11 @@ export default function DiffReviewPanel({
               <div className="p-4 px-6 border-b border-black/[0.06] flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white">
                 <div>
                   <div className="flex items-center gap-2">
-                    <span className="text-xs font-mono font-bold text-[#1D1D1F]">
+                    <span className="text-xs font-mono font-bold text-ink">
                       {activeChange.path}
                     </span>
                     <span
-                      className={`text-[10px] font-bold px-2 py-0.5 rounded-md uppercase ${
+                      className={`text-2xs font-bold px-2 py-0.5 rounded-md uppercase ${
                         activeChange.status === 'pending'
                           ? 'bg-amber-50 text-amber-700 border border-amber-200'
                           : activeChange.status === 'applied' || activeChange.status === 'approved'
@@ -193,7 +193,7 @@ export default function DiffReviewPanel({
                       {activeChange.status}
                     </span>
                   </div>
-                  <p className="text-xs text-[#64748B] mt-0.5">
+                  <p className="text-xs text-muted mt-0.5">
                     {activeChange.description}
                   </p>
                 </div>
@@ -204,7 +204,7 @@ export default function DiffReviewPanel({
                     <button
                       onClick={() => onRejectChange(activeChange)}
                       disabled={isApplying}
-                      className="px-3.5 py-1.5 rounded-xl border border-black/[0.08] hover:bg-rose-50 hover:text-rose-600 text-xs font-semibold text-[#64748B] transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      className="px-3.5 py-1.5 rounded-xl border border-black/[0.08] hover:bg-rose-50 hover:text-rose-600 text-xs font-semibold text-muted transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                     >
                       <X className="w-3.5 h-3.5" />
                       <span>Reject</span>
@@ -213,7 +213,7 @@ export default function DiffReviewPanel({
                     <button
                       onClick={() => onApproveChange(activeChange)}
                       disabled={isApplying}
-                      className="px-4 py-1.5 rounded-xl bg-[#1D1D1F] hover:bg-black text-white text-xs font-semibold shadow-sm transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      className="px-4 py-1.5 rounded-xl bg-ink hover:bg-black text-white text-xs font-semibold shadow-sm transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                     >
                       {isApplying ? (
                         <Loader2 className="w-3.5 h-3.5 animate-spin text-white" />
@@ -227,10 +227,10 @@ export default function DiffReviewPanel({
               </div>
 
               {/* Side-by-Side Diff Comparison */}
-              <div className="flex-1 grid grid-cols-1 md:grid-cols-2 overflow-y-auto text-xs font-mono bg-[#0F172A] text-slate-200">
+              <div className="flex-1 grid grid-cols-1 md:grid-cols-2 overflow-y-auto text-xs font-mono bg-ink text-slate-200">
                 {/* Original File View */}
                 <div className="border-r border-slate-800 flex flex-col">
-                  <div className="p-2.5 px-4 bg-slate-900 border-b border-slate-800 text-[11px] text-slate-400 flex items-center justify-between sticky top-0 z-10">
+                  <div className="p-2.5 px-4 bg-slate-900 border-b border-slate-800 text-2xs text-slate-400 flex items-center justify-between sticky top-0 z-10">
                     <span>Original Version</span>
                     <span className="text-rose-400">{originalLines.length} lines</span>
                   </div>
@@ -254,7 +254,7 @@ export default function DiffReviewPanel({
 
                 {/* Proposed Code View */}
                 <div className="flex flex-col">
-                  <div className="p-2.5 px-4 bg-slate-900 border-b border-slate-800 text-[11px] text-slate-400 flex items-center justify-between sticky top-0 z-10">
+                  <div className="p-2.5 px-4 bg-slate-900 border-b border-slate-800 text-2xs text-slate-400 flex items-center justify-between sticky top-0 z-10">
                     <span className="text-emerald-400 font-bold">Proposed Version (AI)</span>
                     <span className="text-emerald-400 font-bold">{proposedLines.length} lines</span>
                   </div>
@@ -280,18 +280,18 @@ export default function DiffReviewPanel({
               </div>
 
               {/* Bottom Notification Footer */}
-              <div className="p-3 px-6 bg-[#F8FAFC] border-t border-black/[0.06] flex items-center justify-between text-[11px] text-[#64748B]">
+              <div className="p-3 px-6 bg-subtle border-t border-black/[0.06] flex items-center justify-between text-2xs text-muted">
                 <div className="flex items-center gap-2">
                   <Sparkles className="w-3.5 h-3.5 text-indigo-500" />
                   <span>
                     Approving this change updates the MongoDB repository and hot-syncs to your local VS Code instance.
                   </span>
                 </div>
-                <span className="font-mono text-[10px] text-slate-400">SHA-256 Verified</span>
+                <span className="font-mono text-2xs text-slate-400">SHA-256 Verified</span>
               </div>
             </div>
           ) : (
-            <div className="col-span-8 flex items-center justify-center text-xs text-[#64748B]">
+            <div className="col-span-8 flex items-center justify-center text-xs text-muted">
               Select a change proposal from the list to review the diff.
             </div>
           )}

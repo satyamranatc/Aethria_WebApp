@@ -1,5 +1,8 @@
 import apiClient from './chatService';
 
+// A 30 second limit cuts off real AI answers
+const AI_REQUEST = { timeout: 180000 };
+
 // Projects CRUD & Filters
 export const fetchUserProjects = async (params = {}) => {
   const token = typeof window !== "undefined" ? localStorage.getItem("voicebox_token") : null;
@@ -68,12 +71,12 @@ export const renameProjectFile = async (projectId, fileId, newPath) => {
 
 // AI File Creation & Code Refactoring
 export const aiGenerateNewFile = async (projectId, prompt, targetPath = '') => {
-  const response = await apiClient.post(`/api/projects/${projectId}/ai/generate-file`, { prompt, targetPath });
+  const response = await apiClient.post(`/api/projects/${projectId}/ai/generate-file`, { prompt, targetPath }, AI_REQUEST);
   return response.data || null;
 };
 
 export const aiEditExistingFile = async (projectId, fileId, prompt) => {
-  const response = await apiClient.post(`/api/projects/${projectId}/ai/edit-file`, { fileId, prompt });
+  const response = await apiClient.post(`/api/projects/${projectId}/ai/edit-file`, { fileId, prompt }, AI_REQUEST);
   return response.data || null;
 };
 
@@ -104,47 +107,40 @@ export const fetchProjectIssues = async (projectId) => {
   return response.data?.issues || [];
 };
 
-export const resolveProjectIssue = async (projectId, issueId) => {
-  const response = await apiClient.patch(`/api/projects/${projectId}/issues/${issueId}/resolve`);
+export const resolveProjectIssue = async (projectId, issueId, status = 'resolved') => {
+  const response = await apiClient.patch(`/api/projects/${projectId}/issues/${issueId}/resolve`, { status });
   return response.data?.issue || null;
 };
 
 // AI Intelligence & Actions
 export const analyzeProjectWithAi = async (projectId) => {
-  const response = await apiClient.post(`/api/projects/${projectId}/ai/analyze`);
+  const response = await apiClient.post(`/api/projects/${projectId}/ai/analyze`, {}, AI_REQUEST);
   return response.data?.analysis || null;
 };
 
 export const runComprehensiveCodeReview = async (projectId) => {
-  const response = await apiClient.post(`/api/projects/${projectId}/ai/review`);
+  const response = await apiClient.post(`/api/projects/${projectId}/ai/review`, {}, AI_REQUEST);
   return response.data || null;
 };
 
 export const fetchNextBestActionPlan = async (projectId) => {
-  const response = await apiClient.get(`/api/projects/${projectId}/ai/next-action`);
+  const response = await apiClient.get(`/api/projects/${projectId}/ai/next-action`, AI_REQUEST);
   return response.data?.plan || null;
 };
 
 export const generateProjectTasksFromAi = async (projectId, prompt = '') => {
-  const response = await apiClient.post(`/api/projects/${projectId}/ai/generate-tasks`, { prompt });
+  const response = await apiClient.post(`/api/projects/${projectId}/ai/generate-tasks`, { prompt }, AI_REQUEST);
   return response.data?.tasks || [];
 };
 
-export const chatWithProjectAi = async (projectId, promptOrPayload, selectedFilePath = '') => {
-  let prompt = '';
-  let filePath = selectedFilePath;
-  if (typeof promptOrPayload === 'string') {
-    prompt = promptOrPayload;
-  } else if (promptOrPayload && typeof promptOrPayload === 'object') {
-    prompt = promptOrPayload.message || promptOrPayload.prompt || promptOrPayload.content || '';
-    filePath = promptOrPayload.activeFilePath || promptOrPayload.selectedFilePath || selectedFilePath;
-  }
-
-  const response = await apiClient.post(`/api/projects/${projectId}/ai/chat`, {
-    prompt,
-    selectedFilePath: filePath
-  });
-  return response.data?.message || null;
+/** Returns { message, sources: [{ path, start, end }] } */
+export const chatWithProjectAi = async (projectId, { message, activeFilePath = '', activeFileContent, history = [] }) => {
+  const response = await apiClient.post(
+    `/api/projects/${projectId}/ai/chat`,
+    { prompt: { message, activeFilePath, activeFileContent, history } },
+    AI_REQUEST
+  );
+  return { message: response.data?.message?.content || '', sources: response.data?.sources || [] };
 };
 
 // Remote Changes
@@ -171,27 +167,25 @@ export const updateProjectChangeStatus = async (projectId, changeId, status) => 
   return response.data?.change || null;
 };
 
-export const applyProjectChange = async (projectId, changeId) => {
-  return await updateProjectChangeStatus(projectId, changeId, 'applied');
+/** Only the VS Code extension may report 'applied', after it has written the file. */
+export const approveProjectChange = async (projectId, changeId) => {
+  return await updateProjectChangeStatus(projectId, changeId, 'approved');
 };
 
 export const rejectProjectChange = async (projectId, changeId) => {
   return await updateProjectChangeStatus(projectId, changeId, 'rejected');
 };
 
-export const runAiCodeReview = runComprehensiveCodeReview;
-export const triggerCodeQualityReview = runComprehensiveCodeReview;
-
 export const proposeAiCodePlan = async (projectId, { prompt, targetFilePath = '' }) => {
   const response = await apiClient.post(`/api/projects/${projectId}/ai/plan-and-propose`, {
     prompt,
     targetFilePath
-  });
+  }, AI_REQUEST);
   return response.data || null;
 };
 
 export const fetchProjectArchitectureGraph = async (projectId) => {
-  const response = await apiClient.get(`/api/projects/${projectId}/ai/architecture-graph`);
+  const response = await apiClient.get(`/api/projects/${projectId}/ai/architecture-graph`, AI_REQUEST);
   return response.data?.architecture || null;
 };
 
@@ -200,7 +194,7 @@ export const syncVoiceCanvasToWorkspace = async (projectId, { canvasHtml, custom
     canvasHtml,
     customInstruction,
     action
-  });
+  }, AI_REQUEST);
   return response.data || null;
 };
 
@@ -208,7 +202,7 @@ export const planVoiceCanvasSync = async (projectId, { canvasHtml, customInstruc
   const response = await apiClient.post(`/api/projects/${projectId}/ai/plan-voice-canvas-sync`, {
     canvasHtml,
     customInstruction
-  });
+  }, AI_REQUEST);
   return response.data || null;
 };
 

@@ -156,14 +156,14 @@ export default function VoiceMicDeck({
           });
 
           const data = await transcribeRes.json();
-          if (data && data.text && data.text.trim()) {
-            console.log('[VoiceMic] Whisper Transcribed:', data.text);
+          if (!transcribeRes.ok) throw new Error(data?.error || 'Try again in a moment.');
+          if (data?.text?.trim()) {
             onSendCommand(data.text.trim());
           } else {
-            console.log('[VoiceMic] Whisper returned empty transcription');
+            Alert.alert('Nothing heard', 'Hold the phone closer and try again.');
           }
         } catch (postErr) {
-          console.error('[VoiceMic] Transcription upload error:', postErr);
+          Alert.alert('Could not read the recording', postErr.message);
         } finally {
           setIsTranscribing(false);
         }

@@ -47,6 +47,7 @@ export function highlightCode(code, language = 'javascript') {
   try {
     return Prism.highlight(code, grammar, langId);
   } catch {
-    return code;
+    // The result is injected as HTML, so it must always be escaped
+    return code.replace(/&/g, '&amp;').replace(/</g, '&lt;');
   }
 }

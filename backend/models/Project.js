@@ -62,29 +62,25 @@ const projectSchema = new mongoose.Schema(
       enum: ["active", "archived", "completed"],
       default: "active"
     },
+    // Filled in by the code quality check. Empty until `audit.scannedAt` is set.
     healthScore: {
-      overall: { type: Number, default: 84 },
-      quality: { type: Number, default: 87 },
-      architecture: { type: Number, default: 91 },
-      security: { type: Number, default: 82 },
-      testing: { type: Number, default: 74 },
-      performance: { type: Number, default: 81 },
-      documentation: { type: Number, default: 78 },
-      dependencies: { type: Number, default: 93 },
-      progress: { type: Number, default: 76 }
+      overall: { type: Number },
+      quality: { type: Number },
+      architecture: { type: Number },
+      security: { type: Number },
+      testing: { type: Number },
+      performance: { type: Number },
+      documentation: { type: Number }
     },
-    progressBreakdown: {
-      overall: { type: Number, default: 76 },
-      planning: { type: Number, default: 100 },
-      architecture: { type: Number, default: 100 },
-      frontend: { type: Number, default: 90 },
-      backend: { type: Number, default: 80 },
-      database: { type: Number, default: 90 },
-      authentication: { type: Number, default: 60 },
-      testing: { type: Number, default: 50 },
-      deployment: { type: Number, default: 20 },
-      documentation: { type: Number, default: 70 }
+    audit: {
+      scannedAt: { type: Date },
+      filesTotal: { type: Number },
+      filesChecked: { type: Number },
+      filesReadByAi: { type: Number },
+      aiError: { type: String }
     },
+    // Last time the VS Code extension synced this project
+    workspaceLinkedAt: { type: Date },
     recommendations: [
       {
         id: { type: String },
@@ -95,12 +91,6 @@ const projectSchema = new mongoose.Schema(
         suggestedFix: { type: String }
       }
     ],
-    gitActivity: {
-      commitsToday: { type: Number, default: 4 },
-      commitsWeek: { type: Number, default: 28 },
-      commitsMonth: { type: Number, default: 92 },
-      lastCommitMessage: { type: String, default: "feat: updated project architecture" }
-    },
     stats: {
       totalFiles: { type: Number, default: 0 },
       totalFolders: { type: Number, default: 0 },
@@ -121,7 +111,8 @@ const projectSchema = new mongoose.Schema(
     },
 
     metadata: {
-      dependencies: { type: Map, of: String, default: {} },
+      // Not a Map: Mongoose maps reject keys with dots, such as "socket.io"
+      dependencies: { type: mongoose.Schema.Types.Mixed, default: {} },
       envKeys: [{ type: String }],
       entryPoints: [{ type: String }],
       readmeExcerpt: { type: String, default: "" }
@@ -138,7 +129,7 @@ const projectSchema = new mongoose.Schema(
       default: Date.now
     }
   },
-  { timestamps: true }
+  { timestamps: true, minimize: false }
 );
 
 export default mongoose.model("Project", projectSchema);

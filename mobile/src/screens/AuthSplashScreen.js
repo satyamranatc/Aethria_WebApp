@@ -16,7 +16,6 @@ import { THEME } from '../constants/theme';
 
 export default function AuthSplashScreen({
   onAuthSuccess,
-  onSkipAuth,
   serverUrl,
   onOpenServerConfig
 }) {
@@ -98,23 +97,26 @@ export default function AuthSplashScreen({
         <View style={styles.actionCard}>
           {!showEmailForm ? (
             <View style={styles.quickAccessSection}>
-              {/* Primary One-Tap Button */}
+              {/* Pairing needs an account, so there is no guest mode */}
               <TouchableOpacity
                 style={styles.primaryButton}
-                onPress={onSkipAuth}
+                onPress={() => setShowEmailForm(true)}
                 activeOpacity={0.85}
               >
-                <Text style={styles.primaryButtonText}>Connect to Studio</Text>
+                <Text style={styles.primaryButtonText}>Sign in</Text>
                 <ArrowRight size={16} color="#FFFFFF" />
               </TouchableOpacity>
 
               {/* Secondary Clean Option */}
               <TouchableOpacity
                 style={styles.secondaryOption}
-                onPress={() => setShowEmailForm(true)}
+                onPress={() => {
+                  setMode('register');
+                  setShowEmailForm(true);
+                }}
                 activeOpacity={0.7}
               >
-                <Text style={styles.secondaryOptionText}>Sign in with account</Text>
+                <Text style={styles.secondaryOptionText}>Create an account</Text>
               </TouchableOpacity>
             </View>
           ) : (
@@ -240,7 +242,7 @@ export default function AuthSplashScreen({
           activeOpacity={0.7}
         >
           <View style={styles.hostIndicator} />
-          <Text style={styles.hostText}>Render Cloud Live</Text>
+          <Text style={styles.hostText}>{serverUrl.replace(/^https?:\/\//, '')}</Text>
         </TouchableOpacity>
       </ScrollView>
     </KeyboardAvoidingView>

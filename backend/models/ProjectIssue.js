@@ -32,8 +32,16 @@ const projectIssueSchema = new mongoose.Schema(
     },
     type: {
       type: String,
-      enum: ["syntax", "security", "smell", "complexity", "performance", "types"],
+      enum: [
+        "syntax", "security", "smell", "complexity", "performance", "types",
+        "cleanliness", "architecture", "documentation", "testing"
+      ],
       default: "syntax"
+    },
+    source: {
+      type: String,
+      enum: ["rule", "ai"],
+      default: "ai"
     },
     suggestedFix: {
       type: String,

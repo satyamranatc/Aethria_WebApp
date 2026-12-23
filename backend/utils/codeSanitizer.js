@@ -1,32 +1,34 @@
+/**
+ * Cleans code that came back from an LLM. Never run this on code a person wrote
+ * or synced: a literal "\n" inside a string is valid source, not an encoding error.
+ */
 export function sanitizeCodeContent(raw) {
   if (typeof raw !== "string") return "";
-  let content = raw.trim();
+  let content = raw;
 
-  // If the content is wrapped in outer JSON quotes
-  if (content.startsWith('"') && content.endsWith('"')) {
+  // The model returned the whole file as a JSON string
+  const trimmed = content.trim();
+  if (trimmed.startsWith('"') && trimmed.endsWith('"') && !trimmed.includes("\n")) {
     try {
-      const unquoted = JSON.parse(content);
+      const unquoted = JSON.parse(trimmed);
       if (typeof unquoted === "string") content = unquoted;
-    } catch (e) {}
-  }
-
-  // Unescape literal \r\n, \n, \t, \", \', \\ if content has escaped newlines
-  if (content.includes("\\n")) {
-    const escapedCount = (content.match(/\\n/g) || []).length;
-    const realCount = (content.match(/\n/g) || []).length;
-    if (escapedCount > realCount || realCount <= 1) {
-      content = content
-        .replace(/\\r\\n/g, "\n")
-        .replace(/\\n/g, "\n")
-        .replace(/\\t/g, "  ")
-        .replace(/\\"/g, '"')
-        .replace(/\\'/g, "'")
-        .replace(/\\\\/g, "\\");
+    } catch {
+      // Not a JSON string, keep as is
     }
   }
 
-  // Strip accidental markdown code fences from LLM output
-  content = content.replace(/^```[a-zA-Z0-9_-]*\r?\n/, "").replace(/\r?\n```\s*$/, "");
+  // Double-escaped output: several "\n" sequences and not one real line break
+  if (!content.trim().includes("\n") && (content.match(/\\n/g) || []).length > 1) {
+    content = content
+      .replace(/\\r\\n|\\n/g, "\n")
+      .replace(/\\t/g, "  ")
+      .replace(/\\"/g, '"');
+  }
 
-  return content;
+  // Markdown fences around the whole answer
+  const fenced = content.trim().match(/^```[\w+-]*\r?\n([\s\S]*?)\r?\n?```$/);
+  if (fenced) content = fenced[1];
+
+  content = content.replace(/^\s*\n/, "").trimEnd();
+  return content ? `${content}\n` : "";
 }

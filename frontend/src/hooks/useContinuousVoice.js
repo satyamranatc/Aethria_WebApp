@@ -41,6 +41,8 @@ export function useContinuousVoice({
   const stateRef = useRef(voiceState);
   const voiceHistoryRef = useRef(voiceHistory);
   const isMutedRef = useRef(isMuted);
+  const spokenTurnsRef = useRef(0);
+  const submitRef = useRef(null);
 
   stateRef.current = voiceState;
   voiceHistoryRef.current = voiceHistory;
@@ -116,6 +118,7 @@ export function useContinuousVoice({
 
   // Stop currently playing TTS audio
   const stopAudio = useCallback(() => {
+    window.speechSynthesis?.cancel();
     if (audioRef.current) {
       audioRef.current.pause();
       audioRef.current.currentTime = 0;
@@ -170,6 +173,7 @@ export function useContinuousVoice({
       const finalHistory = [...nextHistory, assistantMessage];
       setVoiceHistory(finalHistory);
 
+      spokenTurnsRef.current += 1;
       if (onTurnComplete) {
         onTurnComplete(userMessage, assistantMessage);
       }
@@ -260,6 +264,11 @@ export function useContinuousVoice({
     }
   }, [voiceGender, onTurnComplete, stopAudio]);
 
+  // The recogniser is created once, so it must always reach the newest version of this function
+  useEffect(() => {
+    submitRef.current = submitSpeechTurn;
+  });
+
   // Restart Web Speech API
   const restartRecognition = useCallback(() => {
     if (!recognitionRef.current || isMutedRef.current || stateRef.current === 'paused') return;
@@ -281,7 +290,7 @@ export function useContinuousVoice({
     const recognition = new SpeechRecognition();
     recognition.continuous = true;
     recognition.interimResults = true;
-    recognition.lang = 'en-US';
+    recognition.lang = 'en-IN';
 
     recognition.onresult = (event) => {
       if (isMutedRef.current || stateRef.current === 'paused') return;
@@ -312,7 +321,7 @@ export function useContinuousVoice({
           try {
             recognition.stop();
           } catch (e) {}
-          submitSpeechTurn(interim);
+          submitRef.current(interim);
         }
       }, 1200);
     };
@@ -334,11 +343,12 @@ export function useContinuousVoice({
 
     recognitionRef.current = recognition;
     return recognition;
-  }, [submitSpeechTurn, stopAudio]);
+  }, [stopAudio]);
 
   // Start Continuous Voice Mode
   const startContinuousVoice = useCallback(async () => {
     setErrorMessage(null);
+    spokenTurnsRef.current = 0;
     stopAudio();
     await startAudioAnalyzer();
 
@@ -374,10 +384,12 @@ export function useContinuousVoice({
     setVoiceState('idle');
     setCurrentLiveTranscript('');
 
-    // If there was a conversation with 3+ turns, generate a summary
-    if (voiceHistoryRef.current.length >= 3 && onSessionSummary) {
+    // Summarise only what was spoken in this session, and only if there is enough to summarise
+    const turns = spokenTurnsRef.current;
+    spokenTurnsRef.current = 0;
+    if (turns >= 3 && onSessionSummary) {
       try {
-        const sumRes = await summarizeVoiceConversation(voiceHistoryRef.current);
+        const sumRes = await summarizeVoiceConversation(voiceHistoryRef.current.slice(-turns * 2));
         if (sumRes?.summary) {
           onSessionSummary(sumRes.summary);
         }

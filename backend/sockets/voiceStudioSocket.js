@@ -3,7 +3,22 @@
  * Powers the Android Remote Control app connection with Desktop Voice Studio
  */
 
+import User from "../models/User.js";
+import { verifyToken } from "../utils/authToken.js";
+
 export function initVoiceStudioSockets(io) {
+  // A room can run commands on someone's canvas, so only signed-in users may connect
+  io.use(async (socket, next) => {
+    try {
+      const { id } = verifyToken(socket.handshake.auth?.token);
+      if (!(await User.exists({ _id: id }))) throw new Error("Unknown user");
+      socket.data.userId = String(id);
+      next();
+    } catch {
+      next(new Error("Sign in to use the phone remote."));
+    }
+  });
+
   const activeRooms = new Map(); // roomId -> { desktopSockets: Set, mobileSockets: Set }
 
   io.on("connection", (socket) => {
@@ -11,9 +26,11 @@ export function initVoiceStudioSockets(io) {
     let clientRole = "unknown";
 
     // 1. Join a Studio Pairing Room (e.g., "AETH-7492" or "user_<id>")
-    socket.on("studio:join", ({ roomId, role = "mobile" }) => {
-      if (!roomId) return;
-      const newRoomId = roomId.trim().toUpperCase();
+    socket.on("studio:join", ({ roomId, role = "mobile" } = {}) => {
+      if (typeof roomId !== "string" || !roomId.trim()) return;
+      const roomCode = roomId.trim().toUpperCase().slice(0, 40);
+      // The same code used by two accounts is two different rooms
+      const newRoomId = `${socket.data.userId}:${roomCode}`;
 
       // If socket is already in a different room, clean up previous room first
       if (currentRoomId && currentRoomId !== newRoomId && activeRooms.has(currentRoomId)) {
@@ -70,7 +87,7 @@ export function initVoiceStudioSockets(io) {
 
       // Confirm to joiner
       socket.emit("studio:joined", {
-        roomId: currentRoomId,
+        roomId: roomCode,
         role,
         hasPeer: role === "mobile" ? roomData.desktopSockets.size > 0 : roomData.mobileSockets.size > 0
       });

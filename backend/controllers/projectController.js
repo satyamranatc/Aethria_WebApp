@@ -1,12 +1,11 @@
 import mongoose from "mongoose";
-import crypto from "crypto";
 import path from "path";
 import Project from "../models/Project.js";
 import ProjectFile from "../models/ProjectFile.js";
 import ProjectChange from "../models/ProjectChange.js";
 import ProjectTask from "../models/ProjectTask.js";
 import ProjectIssue from "../models/ProjectIssue.js";
-import { sanitizeCodeContent } from "../utils/codeSanitizer.js";
+import { hashContent, queueChange, toSafeRelativePath } from "../utils/projectChanges.js";
 
 // Helper to verify user ownership of a project
 export const getOwnedProject = async (projectId, userId) => {
@@ -46,8 +45,7 @@ export const getUserProjects = async (req, res) => {
     if (projectType && projectType !== "all") query.projectType = projectType;
 
     let sortOption = { updatedAt: -1 };
-    if (sort === "progress") sortOption = { "progressBreakdown.overall": -1 };
-    else if (sort === "quality") sortOption = { "healthScore.quality": -1 };
+    if (sort === "health") sortOption = { "healthScore.overall": -1 };
     else if (sort === "name") sortOption = { name: 1 };
 
     const projects = await Project.find(query).sort(sortOption).lean();
@@ -59,9 +57,13 @@ export const getUserProjects = async (req, res) => {
     const projectIds = projects.map((p) => p._id);
 
     // Parallel aggregate count query avoiding N+1 loops
-    const [openIssues, totalTasksAgg, doneTasksAgg, totalFilesAgg] = await Promise.all([
+    const [openIssues, pendingChanges, totalTasksAgg, doneTasksAgg, totalFilesAgg] = await Promise.all([
       ProjectIssue.aggregate([
         { $match: { projectId: { $in: projectIds }, status: "open" } },
+        { $group: { _id: "$projectId", count: { $sum: 1 } } }
+      ]),
+      ProjectChange.aggregate([
+        { $match: { projectId: { $in: projectIds }, status: "pending" } },
         { $group: { _id: "$projectId", count: { $sum: 1 } } }
       ]),
       ProjectTask.aggregate([
@@ -79,6 +81,7 @@ export const getUserProjects = async (req, res) => {
     ]);
 
     const issueCountMap = new Map(openIssues.map((i) => [i._id.toString(), i.count]));
+    const pendingChangeMap = new Map(pendingChanges.map((c) => [c._id.toString(), c.count]));
     const totalTaskMap = new Map(totalTasksAgg.map((t) => [t._id.toString(), t.count]));
     const doneTaskMap = new Map(doneTasksAgg.map((t) => [t._id.toString(), t.count]));
     const fileCountMap = new Map(totalFilesAgg.map((f) => [f._id.toString(), f.count]));
@@ -90,24 +93,14 @@ export const getUserProjects = async (req, res) => {
       const fileCount = fileCountMap.get(pid) || p.stats?.totalFiles || 0;
       const openIssueCount = issueCountMap.get(pid) || 0;
 
-      // Meaningful computed progress based on real tasks and verified files
-      let calculatedProgress = 0;
-      if (totalTasks > 0) {
-        calculatedProgress = Math.round((doneTasks / totalTasks) * 100);
-      } else if (fileCount > 0) {
-        calculatedProgress = Math.min(80, Math.max(15, fileCount * 8));
-      } else {
-        calculatedProgress = 10;
-      }
-
       return {
         ...p,
         openIssueCount,
+        pendingChangeCount: pendingChangeMap.get(pid) || 0,
         openTaskCount: Math.max(0, totalTasks - doneTasks),
         totalTaskCount: totalTasks,
         completedTaskCount: doneTasks,
-        totalFiles: fileCount,
-        calculatedProgress
+        totalFiles: fileCount
       };
     });
 
@@ -142,120 +135,28 @@ export const createProject = async (req, res) => {
       name: name.trim(),
       description: description.trim(),
       projectType,
-      technologies: technologies.length > 0 ? technologies : ["React", "Node.js", "TypeScript"],
+      technologies,
       framework,
       language,
       workspacePath,
-      status: "active",
-      healthScore: {
-        overall: 85,
-        quality: 88,
-        architecture: 90,
-        security: 84,
-        testing: 70,
-        performance: 82,
-        documentation: 75,
-        dependencies: 92,
-        progress: 60
-      },
-      progressBreakdown: {
-        overall: 60,
-        planning: 100,
-        architecture: 80,
-        frontend: 70,
-        backend: 65,
-        database: 60,
-        authentication: 40,
-        testing: 30,
-        deployment: 10,
-        documentation: 50
-      },
-      recommendations: [
-        {
-          id: "rec-1",
-          title: "Initialize authentication & session security",
-          priority: "high",
-          category: "Security",
-          description: "Configure JWT authentication and CORS policies."
-        },
-        {
-          id: "rec-2",
-          title: "Connect local VS Code workspace",
-          priority: "medium",
-          category: "DevOps",
-          description: "Sync your project with the Aethria VS Code extension."
-        }
-      ]
+      status: "active"
     });
 
     await project.save();
 
-    // Create starter files
-    const starterFiles = [
-      {
-        path: "README.md",
-        content: `# ${project.name}\n\n${project.description || "Created with Aethria Project Manager."}\n\n## Tech Stack\n${(project.technologies || []).map((t) => `- ${t}`).join("\n")}`
-      },
-      {
-        path: "src/index.ts",
-        content: `// ${project.name} - Entry Point\nconsole.log("${project.name} is running smoothly on Aethria.");\n`
-      }
-    ];
-
-    for (const sf of starterFiles) {
-      const ext = path.extname(sf.path);
-      const hash = crypto.createHash("sha256").update(sf.content).digest("hex");
-      await ProjectFile.create({
-        projectId: project._id,
-        path: sf.path,
-        name: path.basename(sf.path),
-        extension: ext,
-        language: getLanguageFromExt(ext),
-        size: Buffer.byteLength(sf.content),
-        hash,
-        content: sf.content
-      });
-    }
-
-    project.stats.totalFiles = starterFiles.length;
+    const readme = `# ${project.name}\n${project.description ? `\n${project.description}\n` : ""}`;
+    await ProjectFile.create({
+      projectId: project._id,
+      path: "README.md",
+      name: "README.md",
+      extension: ".md",
+      language: "markdown",
+      size: Buffer.byteLength(readme),
+      hash: hashContent(readme),
+      content: readme
+    });
+    project.stats.totalFiles = 1;
     await project.save();
-
-    // Seed initial starter tasks
-    await ProjectTask.create([
-      {
-        projectId: project._id,
-        title: "Project kickoff & architecture setup",
-        description: `Define initial technical specifications for ${project.name}`,
-        status: "done",
-        priority: "high",
-        milestone: "v1.0"
-      },
-      {
-        projectId: project._id,
-        title: "Build core API endpoints & database models",
-        description: "Implement primary backend models and route controllers",
-        status: "in_progress",
-        priority: "urgent",
-        milestone: "v1.0",
-        progressPct: 65
-      },
-      {
-        projectId: project._id,
-        title: "Design responsive user interface states",
-        description: "Craft UI components adhering to design system tokens",
-        status: "todo",
-        priority: "medium",
-        milestone: "v1.0"
-      },
-      {
-        projectId: project._id,
-        title: "Write automated end-to-end test suite",
-        description: "Verify authentication flows and core transactions",
-        status: "backlog",
-        priority: "low",
-        milestone: "v1.0"
-      }
-    ]);
 
     return res.json({ success: true, project });
   } catch (error) {
@@ -290,12 +191,13 @@ export const getProjectById = async (req, res) => {
 export const updateProject = async (req, res) => {
   try {
     const { id } = req.params;
-    const updates = req.body;
+    const editable = ["name", "description", "projectType", "technologies", "framework", "language", "status"];
+    const updates = Object.fromEntries(Object.entries(req.body || {}).filter(([key]) => editable.includes(key)));
 
     const project = await Project.findOneAndUpdate(
       { _id: id, userId: req.user._id },
       { $set: updates },
-      { new: true }
+      { returnDocument: "after", runValidators: true }
     );
 
     if (!project) {
@@ -322,7 +224,7 @@ export const getProjectFileTree = async (req, res) => {
 
     const files = await ProjectFile.find(
       { projectId: id },
-      { path: 1, name: 1, extension: 1, language: 1, size: 1, hash: 1, updatedAt: 1 }
+      { path: 1, name: 1, extension: 1, language: 1, size: 1, hash: 1, updatedAt: 1, isBinary: 1, isSensitive: 1 }
     )
       .sort({ path: 1 })
       .lean();
@@ -347,19 +249,6 @@ export const getProjectFileContent = async (req, res) => {
       return res.status(404).json({ error: "File not found." });
     }
 
-    // Auto-heal file content if stored with escaped newlines or quotes
-    if (file.content && typeof file.content === "string") {
-      const sanitized = sanitizeCodeContent(file.content);
-      if (sanitized !== file.content) {
-        file.content = sanitized;
-        file.size = Buffer.byteLength(sanitized);
-        await ProjectFile.updateOne(
-          { _id: fileId },
-          { $set: { content: sanitized, size: file.size } }
-        );
-      }
-    }
-
     return res.json({ success: true, file });
   } catch (error) {
     console.error("Get File Content Error:", error);
@@ -380,11 +269,12 @@ export const createProjectFile = async (req, res) => {
       return res.status(400).json({ error: "File path is required." });
     }
 
-    const cleanContent = sanitizeCodeContent(content);
-    const cleanPath = filePath.trim().replace(/^\/+/, "");
+    const cleanContent = String(content);
+    const cleanPath = toSafeRelativePath(filePath);
+    if (!cleanPath) return res.status(400).json({ error: "That path is not valid inside this project." });
     const ext = path.extname(cleanPath);
     const fileName = path.basename(cleanPath);
-    const hash = crypto.createHash("sha256").update(cleanContent).digest("hex");
+    const hash = hashContent(cleanContent);
 
     // Check if file already exists
     let file = await ProjectFile.findOne({ projectId: id, path: cleanPath });
@@ -408,14 +298,12 @@ export const createProjectFile = async (req, res) => {
     // Increment file count
     await Project.findByIdAndUpdate(id, { $inc: { "stats.totalFiles": 1 } });
 
-    // Automatically queue change proposal for VS Code sync
-    await ProjectChange.create({
+    await queueChange({
       projectId: id,
       path: cleanPath,
       type: "create",
       description: `Created new file: ${cleanPath}`,
-      proposedContent: cleanContent,
-      status: "pending"
+      proposedContent: cleanContent
     });
 
     return res.json({ success: true, file });
@@ -439,24 +327,28 @@ export const updateProjectFileContent = async (req, res) => {
       return res.status(404).json({ error: "File not found." });
     }
 
-    const cleanContent = sanitizeCodeContent(content);
+    if (file.isSensitive || file.isBinary) {
+      return res.status(400).json({ error: "Protected and binary files can only be edited in VS Code." });
+    }
+
+    // Saved exactly as typed
+    const cleanContent = String(content);
     const originalContent = file.content;
-    const hash = crypto.createHash("sha256").update(cleanContent).digest("hex");
+    if (cleanContent === originalContent) return res.json({ success: true, file });
+    const hash = hashContent(cleanContent);
 
     file.content = cleanContent;
     file.size = Buffer.byteLength(cleanContent);
     file.hash = hash;
     await file.save();
 
-    // Queue change proposal for VS Code sync
-    await ProjectChange.create({
+    await queueChange({
       projectId: id,
       path: file.path,
       type: "update",
       description: `Updated code in: ${file.path}`,
       originalContent,
-      proposedContent: cleanContent,
-      status: "pending"
+      proposedContent: cleanContent
     });
 
     return res.json({ success: true, file });
@@ -473,21 +365,22 @@ export const deleteProjectFile = async (req, res) => {
     const project = await getOwnedProject(id, req.user._id);
     if (!project) return res.status(404).json({ error: "Project not found or not authorized." });
 
-    const file = await ProjectFile.findOneAndDelete({ _id: fileId, projectId: id });
-
+    const file = await ProjectFile.findOne({ _id: fileId, projectId: id });
     if (!file) {
       return res.status(404).json({ error: "File not found." });
     }
+    // The cloud never had the real values, so a deleted secret could not be restored
+    if (file.isSensitive) return res.status(400).json({ error: "Protected files can only be deleted in VS Code." });
+    await file.deleteOne();
 
     await Project.findByIdAndUpdate(id, { $inc: { "stats.totalFiles": -1 } });
 
-    // Queue change proposal for VS Code sync
-    await ProjectChange.create({
+    await queueChange({
       projectId: id,
       path: file.path,
       type: "delete",
       description: `Deleted file: ${file.path}`,
-      status: "pending"
+      originalContent: file.content
     });
 
     return res.json({ success: true, message: "File deleted successfully." });
@@ -510,12 +403,20 @@ export const renameProjectFile = async (req, res) => {
       return res.status(400).json({ error: "New path is required." });
     }
 
-    const cleanPath = newPath.trim().replace(/^\/+/, "");
+    const cleanPath = toSafeRelativePath(newPath);
+    if (!cleanPath) return res.status(400).json({ error: "That path is not valid inside this project." });
+    if (await ProjectFile.exists({ projectId: id, path: cleanPath })) {
+      return res.status(400).json({ error: "File already exists at this path." });
+    }
     const ext = path.extname(cleanPath);
     const fileName = path.basename(cleanPath);
 
     const file = await ProjectFile.findOne({ _id: fileId, projectId: id });
     if (!file) return res.status(404).json({ error: "File not found." });
+    // The cloud copy is only a placeholder. Renaming would write it over the real contents.
+    if (file.isSensitive || file.isBinary) {
+      return res.status(400).json({ error: "Protected and binary files can only be renamed in VS Code." });
+    }
 
     const oldPath = file.path;
     file.path = cleanPath;
@@ -524,14 +425,10 @@ export const renameProjectFile = async (req, res) => {
     file.language = getLanguageFromExt(ext);
     await file.save();
 
-    await ProjectChange.create({
-      projectId: id,
-      path: cleanPath,
-      type: "update",
-      description: `Renamed ${oldPath} -> ${cleanPath}`,
-      proposedContent: file.content,
-      status: "pending"
-    });
+    // VS Code sees a rename as "create the new file, then delete the old one"
+    const description = `Renamed ${oldPath} to ${cleanPath}`;
+    await queueChange({ projectId: id, path: cleanPath, type: "create", description, proposedContent: file.content });
+    await queueChange({ projectId: id, path: oldPath, type: "delete", description, originalContent: file.content });
 
     return res.json({ success: true, file });
   } catch (error) {
@@ -539,6 +436,39 @@ export const renameProjectFile = async (req, res) => {
     return res.status(500).json({ error: error.message || "Failed to rename file." });
   }
 };
+
+/**
+ * Paths where the cloud copy holds a web edit that VS Code has not written to disk yet.
+ * A sync must leave these alone, otherwise the old local file wipes the edit.
+ * Changes that already match the disk are marked as applied.
+ */
+async function findPathsAheadOnWeb(projectId, cloudFiles, localFiles) {
+  const open = await ProjectChange.find({ projectId, status: { $in: ["pending", "approved"] } }).sort({ createdAt: 1 });
+  const cloud = new Map(cloudFiles.map((f) => [f.path, f]));
+  const local = new Map(localFiles.map((f) => [f.path, f]));
+  const byPath = new Map();
+  for (const change of open) byPath.set(change.path, [...(byPath.get(change.path) || []), change]);
+  const sameText = (a, b) => (a || "").replace(/\r\n/g, "\n") === (b || "").replace(/\r\n/g, "\n");
+  const held = new Set();
+
+  for (const [filePath, changes] of byPath) {
+    const cloudFile = cloud.get(filePath);
+    const localFile = local.get(filePath);
+    const latest = changes.at(-1);
+    const isOnDisk = latest.type === "delete" ? !localFile : Boolean(localFile) && sameText(localFile.content, latest.proposedContent);
+
+    if (isOnDisk) {
+      await ProjectChange.updateMany(
+        { _id: { $in: changes.map((change) => change._id) } },
+        { $set: { status: "applied", appliedAt: new Date() } }
+      );
+      continue;
+    }
+    // An AI proposal that nobody accepted has not touched the cloud copy, so it needs no protection
+    if (changes.some((change) => (change.type === "delete" ? !cloudFile : cloudFile && sameText(cloudFile.content, change.proposedContent)))) held.add(filePath);
+  }
+  return held;
+}
 
 // Incremental Synchronization (SHA-256 Hash Matching)
 export const syncProject = async (req, res) => {
@@ -561,10 +491,19 @@ export const syncProject = async (req, res) => {
 
     let project = null;
     if (projectId) {
-      project = await Project.findOne({ _id: projectId, userId });
-    }
-    if (!project && name) {
-      project = await Project.findOne({ userId, name });
+      project = await getOwnedProject(projectId, userId);
+      // Falling back to the name here would bring back a project the user deleted
+      if (!project) {
+        return res.status(404).json({ error: "The linked Aethria project no longer exists.", code: "PROJECT_NOT_FOUND" });
+      }
+    } else {
+      // Two folders can share a name such as "frontend". Only take over a project that belongs
+      // to this folder, or one made on the web that no folder is connected to yet.
+      const sameName = await Project.find({ userId, name }).sort({ updatedAt: -1 });
+      project =
+        sameName.find((p) => p.workspacePath && p.workspacePath === workspacePath) ||
+        sameName.find((p) => !p.workspacePath && !p.workspaceLinkedAt) ||
+        null;
     }
 
     if (!project) {
@@ -583,7 +522,7 @@ export const syncProject = async (req, res) => {
       project.framework = framework || project.framework;
       project.language = language || project.language;
       project.gitBranch = gitBranch || project.gitBranch;
-      project.metadata = { ...project.metadata, ...metadata };
+      project.metadata = { ...project.toObject().metadata, ...metadata };
       project.lastSyncedAt = new Date();
     }
 
@@ -592,6 +531,7 @@ export const syncProject = async (req, res) => {
     const existingFiles = await ProjectFile.find({ projectId: project._id });
     const existingHashMap = new Map(existingFiles.map((f) => [f.path, f.hash]));
     const incomingPaths = new Set(files.map((f) => f.path));
+    const heldPaths = await findPathsAheadOnWeb(project._id, existingFiles, files);
 
     let updatedCount = 0;
     let createdCount = 0;
@@ -599,6 +539,7 @@ export const syncProject = async (req, res) => {
     const bulkOps = [];
 
     for (const file of files) {
+      if (heldPaths.has(file.path)) continue;
       const existingHash = existingHashMap.get(file.path);
 
       if (!existingHash || existingHash !== file.hash) {
@@ -630,7 +571,7 @@ export const syncProject = async (req, res) => {
       await ProjectFile.bulkWrite(bulkOps);
     }
 
-    const filesToDelete = existingFiles.filter((f) => !incomingPaths.has(f.path));
+    const filesToDelete = existingFiles.filter((f) => !incomingPaths.has(f.path) && !heldPaths.has(f.path));
     if (filesToDelete.length > 0) {
       await ProjectFile.deleteMany({
         projectId: project._id,
@@ -702,6 +643,7 @@ export const syncProject = async (req, res) => {
       .sort((a, b) => b.linesCount - a.linesCount);
 
     const totalCount = await ProjectFile.countDocuments({ projectId: project._id });
+    project.workspaceLinkedAt = new Date();
     project.stats = {
       totalFiles: totalCount,
       totalFolders: foldersSet.size,
@@ -723,6 +665,7 @@ export const syncProject = async (req, res) => {
         created: createdCount,
         updated: updatedCount,
         deleted: filesToDelete.length,
+        waiting: heldPaths.size,
         total: totalCount
       }
     });
@@ -752,7 +695,7 @@ export const createProjectTask = async (req, res) => {
     const project = await getOwnedProject(id, req.user._id);
     if (!project) return res.status(404).json({ error: "Project not found or not authorized." });
 
-    const { title, description = "", status = "todo", priority = "medium", tags = [], milestone = "v1.0" } = req.body;
+    const { title, description = "", status = "todo", priority = "medium", tags = [], milestone = "v1.0", relatedFiles = [] } = req.body;
 
     if (!title || !title.trim()) {
       return res.status(400).json({ error: "Task title is required." });
@@ -765,7 +708,9 @@ export const createProjectTask = async (req, res) => {
       status,
       priority,
       tags,
-      milestone
+      milestone,
+      relatedFiles,
+      aiEstimate: ""
     });
 
     await task.save();
@@ -784,7 +729,8 @@ export const updateProjectTask = async (req, res) => {
     const project = await getOwnedProject(task.projectId, req.user._id);
     if (!project) return res.status(403).json({ error: "Not authorized to update this task." });
 
-    Object.assign(task, req.body);
+    const editable = ["title", "description", "status", "priority", "tags", "milestone", "dueDate", "relatedFiles", "aiEstimate"];
+    for (const key of editable) if (key in (req.body || {})) task[key] = req.body[key];
     await task.save();
 
     return res.json({ success: true, task });
@@ -832,7 +778,7 @@ export const resolveProjectIssue = async (req, res) => {
     const project = await getOwnedProject(issue.projectId, req.user._id);
     if (!project) return res.status(403).json({ error: "Not authorized to resolve this issue." });
 
-    issue.status = "resolved";
+    issue.status = req.body?.status === "open" ? "open" : "resolved";
     await issue.save();
 
     return res.json({ success: true, issue });
@@ -844,27 +790,30 @@ export const resolveProjectIssue = async (req, res) => {
 // Propose a remote code change
 export const proposeChange = async (req, res) => {
   try {
-    const { projectId, path: changePath, type = "update", description, originalContent = "", proposedContent = "", diff = "" } = req.body;
+    const { path: changePath, type = "update", description, originalContent = "", proposedContent = "", diff = "" } = req.body;
+    const projectId = req.params.id;
 
-    if (!projectId || !changePath || !proposedContent) {
+    const safePath = toSafeRelativePath(changePath);
+    if (!projectId || !safePath || (!proposedContent && type !== "delete")) {
       return res.status(400).json({ error: "projectId, path, and proposedContent are required." });
     }
 
     const project = await getOwnedProject(projectId, req.user._id);
     if (!project) return res.status(404).json({ error: "Project not found or not authorized." });
 
-    const change = new ProjectChange({
+    const existing = await ProjectFile.findOne({ projectId, path: safePath }).lean();
+    if (existing?.isSensitive || existing?.isBinary) {
+      return res.status(400).json({ error: "Protected and binary files can only be changed in VS Code." });
+    }
+    const change = await queueChange({
       projectId,
-      path: changePath,
-      type,
-      description: description || `Aethria suggested edit for ${changePath}`,
-      originalContent,
+      path: safePath,
+      type: type === "delete" ? "delete" : existing ? "update" : "create",
+      description: description || `Aethria suggested edit for ${safePath}`,
+      originalContent: existing?.content || originalContent,
       proposedContent,
-      diff,
-      status: "pending"
+      diff
     });
-
-    await change.save();
     return res.json({ success: true, change });
   } catch (error) {
     return res.status(500).json({ error: error.message || "Failed to propose change." });
@@ -878,9 +827,10 @@ export const getProjectChanges = async (req, res) => {
     const project = await getOwnedProject(id, req.user._id);
     if (!project) return res.status(404).json({ error: "Project not found or not authorized." });
 
+    // Accepts one status or a list: ?status=pending,approved
     const { status } = req.query;
     const query = { projectId: id };
-    if (status) query.status = status;
+    if (status) query.status = { $in: String(status).split(",") };
 
     const changes = await ProjectChange.find(query).sort({ createdAt: -1 }).lean();
     return res.json({ success: true, changes });
@@ -889,11 +839,30 @@ export const getProjectChanges = async (req, res) => {
   }
 };
 
+// Edits made on the web are saved to the cloud copy straight away. Rejecting one puts the cloud copy back.
+async function undoCloudEdit({ projectId, path: filePath, type, originalContent, proposedContent }) {
+  const file = await ProjectFile.findOne({ projectId, path: filePath });
+  if (type === "create") {
+    if (file && file.content === proposedContent) await file.deleteOne();
+    return;
+  }
+  const restored = { content: originalContent, hash: hashContent(originalContent), size: Buffer.byteLength(originalContent) };
+  if (file) {
+    if (type === "update" && file.content === proposedContent) await file.set(restored).save();
+  } else {
+    const ext = path.extname(filePath).toLowerCase();
+    await ProjectFile.create({ projectId, path: filePath, name: path.basename(filePath), extension: ext, language: getLanguageFromExt(ext), ...restored });
+  }
+}
+
 // Update change status & apply modifications to ProjectFile
 export const updateChangeStatus = async (req, res) => {
   try {
     const { changeId } = req.params;
     const { status } = req.body;
+    if (!["pending", "approved", "applied", "rejected"].includes(status)) {
+      return res.status(400).json({ error: "Unknown change status." });
+    }
 
     const change = await ProjectChange.findById(changeId);
     if (!change) return res.status(404).json({ error: "Change request not found." });
@@ -901,18 +870,24 @@ export const updateChangeStatus = async (req, res) => {
     const project = await getOwnedProject(change.projectId, req.user._id);
     if (!project) return res.status(403).json({ error: "Not authorized to update this change." });
 
+    // pending -> approved (on the web) -> applied (the extension wrote it to disk).
+    // VS Code may also go straight from pending to applied, or reject at either point.
+    if (["applied", "rejected"].includes(change.status) && change.status !== status) {
+      return res.status(409).json({ error: `This change was already ${change.status}.`, change });
+    }
+    if (status === "rejected" && change.status !== "rejected") await undoCloudEdit(change);
     change.status = status;
 
-    // When change is approved or applied, automatically update ProjectFile in MongoDB
+    // Mirror the approved version in the cloud. The extension confirms with "applied".
     if (status === "approved" || status === "applied") {
-      change.appliedAt = new Date();
+      if (status === "applied") change.appliedAt = new Date();
 
       if (change.type === "delete") {
         await ProjectFile.deleteOne({ projectId: change.projectId, path: change.path });
       } else {
         let file = await ProjectFile.findOne({ projectId: change.projectId, path: change.path });
         const content = change.proposedContent || "";
-        const hash = crypto.createHash("sha256").update(content).digest("hex");
+        const hash = hashContent(content);
         const ext = path.extname(change.path).toLowerCase();
         const language = getLanguageFromExt(ext);
 
@@ -938,11 +913,7 @@ export const updateChangeStatus = async (req, res) => {
         }
       }
 
-      project.stats = {
-        ...project.stats,
-        totalFiles: await ProjectFile.countDocuments({ projectId: change.projectId }),
-        lastSyncAt: new Date()
-      };
+      project.set("stats.totalFiles", await ProjectFile.countDocuments({ projectId: change.projectId }));
       await project.save();
     }
 

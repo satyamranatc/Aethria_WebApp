@@ -20,7 +20,7 @@ export default function WaveformVisualizer({ waveformBars, isListening, isPlayin
           />
         ))}
       </div>
-      <span className="text-[11px] font-mono text-[#86868B]">
+      <span className="text-2xs font-mono text-faint">
         {isListening ? 'MICROPHONE ACTIVE' : isPlayingAudio ? 'PLAYING AUDIO' : 'READY'}
       </span>
     </div>

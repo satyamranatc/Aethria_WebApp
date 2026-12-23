@@ -99,7 +99,6 @@ export async function executeGroqChatWithFallback({
     }
   }
 
-  throw new Error(
-    `All configured Groq API keys and fallback models exhausted. Last error: ${lastError?.message || "Unknown error"}`
-  );
+  console.error("[Groq] All keys and fallback models failed:", lastError?.message || "Unknown error");
+  throw new Error("The AI service is not responding right now. Try again in a moment.");
 }

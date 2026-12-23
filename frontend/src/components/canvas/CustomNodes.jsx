@@ -1,300 +1,143 @@
 import React, { memo } from 'react';
 import { Handle, Position } from '@xyflow/react';
-import {
-  Server,
-  Database,
-  Layers,
-  Cpu,
-  Globe,
-  Cloud,
-  Box,
-  HardDrive,
-  Workflow,
-  Radio,
-  FileCode,
-  Shield,
-  Zap,
-  Terminal,
-  Container,
-  Flame,
-  HelpCircle,
-  Sparkles,
-  GitBranch,
-  User,
-  Square
-} from 'lucide-react';
+import { Box, Cloud, Container, Database, GitBranch, Globe, Radio, Server, Shield, Terminal, User, Workflow, Zap } from 'lucide-react';
 
-const TECH_META = {
-  react: { icon: Globe, label: 'React / Next.js', color: '#38BDF8', bg: '#F0F9FF' },
-  nextjs: { icon: Globe, label: 'Next.js App', color: '#0F172A', bg: '#F8FAFC' },
-  nodejs: { icon: Server, label: 'Node.js Express', color: '#16A34A', bg: '#F0FDF4' },
-  python: { icon: Terminal, label: 'Python FastAPI', color: '#EAB308', bg: '#FEFCE8' },
-  go: { icon: Zap, label: 'Go Microservice', color: '#06B6D4', bg: '#ECFEFF' },
-  postgres: { icon: Database, label: 'PostgreSQL DB', color: '#2563EB', bg: '#EFF6FF' },
-  mongodb: { icon: Database, label: 'MongoDB Cluster', color: '#10B981', bg: '#ECFDF5' },
-  redis: { icon: Flame, label: 'Redis In-Memory', color: '#EF4444', bg: '#FEF2F2' },
-  kafka: { icon: Radio, label: 'Apache Kafka', color: '#6366F1', bg: '#EEF2FF' },
-  docker: { icon: Container, label: 'Docker Container', color: '#0284C7', bg: '#F0F9FF' },
-  kubernetes: { icon: Box, label: 'Kubernetes Pod', color: '#3B82F6', bg: '#EFF6FF' },
-  aws: { icon: Cloud, label: 'AWS Cloud VPC', color: '#F97316', bg: '#FFF7ED' },
-  nginx: { icon: Shield, label: 'Nginx Load Balancer', color: '#059669', bg: '#ECFDF5' },
-  graphql: { icon: Workflow, label: 'GraphQL Gateway', color: '#EC4899', bg: '#FDF2F8' },
-  generic: { icon: Server, label: 'Service Component', color: '#6366F1', bg: '#EEF2FF' }
+const TECH_ICONS = {
+  react: Globe,
+  nextjs: Globe,
+  nodejs: Server,
+  python: Terminal,
+  go: Zap,
+  postgres: Database,
+  mongodb: Database,
+  redis: Zap,
+  kafka: Radio,
+  docker: Container,
+  kubernetes: Box,
+  aws: Cloud,
+  nginx: Shield,
+  graphql: Workflow,
+  generic: Box
 };
 
-const COLOR_THEMES = {
-  indigo: { border: 'border-indigo-500/30', glow: 'shadow-indigo-500/10', accent: 'bg-indigo-600', text: 'text-indigo-600' },
-  emerald: { border: 'border-emerald-500/30', glow: 'shadow-emerald-500/10', accent: 'bg-emerald-600', text: 'text-emerald-600' },
-  amber: { border: 'border-amber-500/30', glow: 'shadow-amber-500/10', accent: 'bg-amber-600', text: 'text-amber-600' },
-  rose: { border: 'border-rose-500/30', glow: 'shadow-rose-500/10', accent: 'bg-rose-600', text: 'text-rose-600' },
-  cyan: { border: 'border-cyan-500/30', glow: 'shadow-cyan-500/10', accent: 'bg-cyan-600', text: 'text-cyan-600' },
-  slate: { border: 'border-slate-500/30', glow: 'shadow-slate-500/10', accent: 'bg-slate-700', text: 'text-slate-700' }
+export const NODE_COLORS = {
+  indigo: '#4f46e5',
+  emerald: '#0f7a4d',
+  amber: '#b45309',
+  rose: '#be123c',
+  cyan: '#0e7490',
+  slate: '#475569'
 };
 
-// 1. Architecture Card Node (Standard Teaching Component)
-export const ArchitectureNode = memo(({ data, selected }) => {
-  const techKey = (data.technology || 'generic').toLowerCase();
-  const tech = TECH_META[techKey] || TECH_META.generic;
-  const theme = COLOR_THEMES[data.color] || COLOR_THEMES.indigo;
-  const Icon = tech.icon;
-  const stepNumber = data.step ? (data.step < 10 ? `0${data.step}` : data.step) : null;
+// The layout engine uses these exact sizes, so lines meet the boxes and nothing overlaps
+export const NODE_SIZES = {
+  archNode: { width: 232, height: 92 },
+  dbNode: { width: 232, height: 92 },
+  queueNode: { width: 232, height: 92 },
+  rectNode: { width: 232, height: 92 },
+  noteNode: { width: 232, height: 92 },
+  circleNode: { width: 116, height: 116 },
+  decisionNode: { width: 168, height: 168 },
+  cloudGroup: { width: 420, height: 280 }
+};
+
+const HANDLE = '!h-2 !w-2 !border !border-white !bg-faint';
+
+function Handles() {
+  return (
+    <>
+      <Handle id="t" type="target" position={Position.Top} className={HANDLE} />
+      <Handle id="l" type="target" position={Position.Left} className={HANDLE} />
+      <Handle id="b" type="source" position={Position.Bottom} className={HANDLE} />
+      <Handle id="r" type="source" position={Position.Right} className={HANDLE} />
+    </>
+  );
+}
+
+const ring = (selected) => (selected ? 'border-accent ring-2 ring-accent/25' : 'border-line');
+
+function CardNode({ data, selected, type }) {
+  const Icon = type === 'dbNode' ? Database : type === 'queueNode' ? Radio : TECH_ICONS[data.technology] || Box;
+  const color = NODE_COLORS[data.color] || NODE_COLORS.indigo;
+  const shape = { dbNode: 'rounded-[18px]', queueNode: 'rounded-lg border-dashed' }[type] || 'rounded-lg';
 
   return (
-    <div
-      className={`group relative min-w-[240px] max-w-[280px] rounded-2xl bg-white/95 backdrop-blur-xl border ${
-        selected ? 'border-[#6366F1] ring-4 ring-[#6366F1]/15 shadow-xl' : `border-black/[0.08] ${theme.glow} shadow-md`
-      } p-4 transition-all duration-200 hover:shadow-lg`}
-    >
-      <Handle type="target" position={Position.Top} className="!w-2.5 !h-2.5 !bg-[#6366F1] !border-2 !border-white !rounded-full opacity-0 group-hover:opacity-100 transition-opacity" />
-      <Handle type="source" position={Position.Bottom} className="!w-2.5 !h-2.5 !bg-[#6366F1] !border-2 !border-white !rounded-full opacity-0 group-hover:opacity-100 transition-opacity" />
-      <Handle type="target" position={Position.Left} className="!w-2.5 !h-2.5 !bg-[#6366F1] !border-2 !border-white !rounded-full opacity-0 group-hover:opacity-100 transition-opacity" />
-      <Handle type="source" position={Position.Right} className="!w-2.5 !h-2.5 !bg-[#6366F1] !border-2 !border-white !rounded-full opacity-0 group-hover:opacity-100 transition-opacity" />
-
-      {/* Header */}
-      <div className="flex items-center justify-between gap-2 mb-2">
-        <div className="flex items-center gap-1.5 overflow-hidden">
-          {stepNumber && (
-            <span className="w-5 h-5 rounded-full bg-[#0F172A] text-white text-[10px] font-bold flex items-center justify-center font-mono flex-shrink-0">
-              {stepNumber}
-            </span>
-          )}
-          <span className="text-[10px] font-bold uppercase tracking-wider text-[#94A3B8] truncate">
-            {data.techBadge || tech.label}
-          </span>
-        </div>
-
-        <div className="w-6 h-6 rounded-lg flex items-center justify-center flex-shrink-0 shadow-2xs" style={{ backgroundColor: tech.bg, color: tech.color }}>
-          <Icon className="w-3.5 h-3.5" />
-        </div>
+    <div title={data.subtitle} className={`flex h-full w-full flex-col overflow-hidden border bg-white px-3 py-2.5 ${shape} ${ring(selected)}`}>
+      <Handles />
+      <div className="flex items-center gap-1.5">
+        <Icon className="h-3.5 w-3.5 shrink-0" style={{ color }} aria-hidden="true" />
+        <h4 className="truncate text-xs font-bold text-ink">{data.label}</h4>
+        {data.step > 0 && <span className="ml-auto shrink-0 font-mono text-2xs text-faint">{data.step}</span>}
       </div>
-
-      <h4 className="text-sm font-bold text-[#0F172A] tracking-tight truncate mb-0.5">
-        {data.label || 'Component'}
-      </h4>
-
-      {data.subtitle && (
-        <p className="text-[11.5px] text-[#475569] leading-relaxed border-t border-black/[0.04] pt-2 mt-2">
-          {data.subtitle}
-        </p>
-      )}
+      {data.subtitle && <p className="mt-1 line-clamp-2 break-words text-2xs leading-[1.35] text-muted">{data.subtitle}</p>}
+      {data.techBadge && <p className="mt-auto truncate pt-0.5 text-[11px] font-semibold leading-none" style={{ color }}>{data.techBadge}</p>}
     </div>
   );
-});
+}
 
-// 2. Decision / Diamond Node (Branching Logic)
-export const DecisionNode = memo(({ data, selected }) => {
+function RectNode({ data, selected }) {
   return (
-    <div
-      className={`group relative w-[180px] h-[180px] flex items-center justify-center transition-all ${
-        selected ? 'scale-105' : ''
-      }`}
-    >
-      <Handle type="target" position={Position.Top} className="!w-2.5 !h-2.5 !bg-amber-500 !border-2 !border-white !top-0" />
-      <Handle type="source" position={Position.Bottom} className="!w-2.5 !h-2.5 !bg-amber-500 !border-2 !border-white !bottom-0" />
-      <Handle type="source" position={Position.Left} className="!w-2.5 !h-2.5 !bg-amber-500 !border-2 !border-white !left-0" />
-      <Handle type="source" position={Position.Right} className="!w-2.5 !h-2.5 !bg-amber-500 !border-2 !border-white !right-0" />
+    <div title={data.subtitle} className={`flex h-full w-full flex-col overflow-hidden rounded-md border bg-subtle px-3 py-2.5 ${ring(selected)}`}>
+      <Handles />
+      <h4 className="truncate text-xs font-bold text-ink">{data.label}</h4>
+      {data.subtitle && <p className="mt-1 line-clamp-3 text-2xs leading-[1.35] text-muted">{data.subtitle}</p>}
+    </div>
+  );
+}
 
-      {/* Rotated Diamond Background */}
-      <div
-        className={`absolute inset-4 rotate-45 rounded-2xl bg-gradient-to-tr from-amber-50 via-white to-amber-50/80 border-2 ${
-          selected ? 'border-amber-500 shadow-xl shadow-amber-500/10' : 'border-amber-400/70 shadow-md'
-        }`}
-      />
+function CircleNode({ data, selected }) {
+  return (
+    <div title={data.subtitle} className={`flex h-full w-full flex-col items-center justify-center rounded-full border bg-white p-3 text-center ${ring(selected)}`}>
+      <Handles />
+      <User className="mb-1 h-4 w-4 text-muted" aria-hidden="true" />
+      <span className="line-clamp-2 break-words text-2xs font-bold leading-tight text-ink">{data.label}</span>
+    </div>
+  );
+}
 
-      {/* Centered Content */}
-      <div className="relative z-10 p-4 text-center max-w-[130px]">
-        <div className="w-6 h-6 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center mx-auto mb-1">
-          <GitBranch className="w-3.5 h-3.5" />
-        </div>
-        <h4 className="text-xs font-bold text-[#0F172A] leading-tight">
-          {data.label || 'Decision?'}
-        </h4>
-        {data.subtitle && (
-          <p className="text-[10px] text-amber-800/80 mt-1 line-clamp-2">
-            {data.subtitle}
-          </p>
-        )}
+function DecisionNode({ data, selected }) {
+  return (
+    <div title={data.subtitle} className="relative flex h-full w-full items-center justify-center">
+      <div className={`absolute inset-[25px] rotate-45 rounded-md border bg-warn-soft ${selected ? 'border-accent ring-2 ring-accent/25' : 'border-[#e5c48d]'}`} />
+      <Handles />
+      <div className="relative w-[104px] text-center">
+        <GitBranch className="mx-auto mb-1 h-3.5 w-3.5 text-warn" aria-hidden="true" />
+        <h4 className="line-clamp-3 break-words text-2xs font-bold leading-tight text-ink">{data.label}</h4>
       </div>
     </div>
   );
-});
+}
 
-// 3. Database Node (Cylinder Data Store)
-export const DatabaseNode = memo(({ data, selected }) => {
-  const stepNumber = data.step ? (data.step < 10 ? `0${data.step}` : data.step) : null;
-
+function CloudGroupNode({ data, selected }) {
   return (
-    <div
-      className={`group relative min-w-[220px] max-w-[260px] rounded-2xl bg-gradient-to-b from-white to-[#F0FDF4] border ${
-        selected ? 'border-emerald-500 ring-4 ring-emerald-500/15 shadow-xl' : 'border-black/[0.08] shadow-md'
-      } p-4 transition-all`}
-    >
-      <Handle type="target" position={Position.Top} className="!w-2.5 !h-2.5 !bg-emerald-500 !border-2 !border-white" />
-      <Handle type="source" position={Position.Bottom} className="!w-2.5 !h-2.5 !bg-emerald-500 !border-2 !border-white" />
-      <Handle type="target" position={Position.Left} className="!w-2.5 !h-2.5 !bg-emerald-500 !border-2 !border-white" />
-      <Handle type="source" position={Position.Right} className="!w-2.5 !h-2.5 !bg-emerald-500 !border-2 !border-white" />
-
-      <div className="flex items-center justify-between mb-2">
-        <div className="flex items-center gap-1.5">
-          {stepNumber && (
-            <span className="w-5 h-5 rounded-full bg-emerald-600 text-white text-[10px] font-bold flex items-center justify-center font-mono">
-              {stepNumber}
-            </span>
-          )}
-          <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-600">
-            {data.techBadge || 'Database'}
-          </span>
-        </div>
-        <div className="w-6 h-6 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center">
-          <Database className="w-3.5 h-3.5" />
-        </div>
-      </div>
-
-      <h4 className="text-sm font-bold text-[#0F172A]">{data.label || 'Persistent DB'}</h4>
-      {data.subtitle && (
-        <p className="text-[11.5px] text-[#475569] mt-2 border-t border-black/[0.04] pt-2 leading-relaxed">
-          {data.subtitle}
-        </p>
-      )}
-    </div>
-  );
-});
-
-// 4. Queue / Stream Node (Message Bus / Pipeline)
-export const QueueNode = memo(({ data, selected }) => {
-  return (
-    <div
-      className={`group relative min-w-[210px] rounded-2xl bg-gradient-to-r from-white via-[#EEF2FF] to-white border ${
-        selected ? 'border-indigo-500 ring-4 ring-indigo-500/15 shadow-xl' : 'border-indigo-300 shadow-md'
-      } p-3.5 transition-all`}
-    >
-      <Handle type="target" position={Position.Left} className="!w-2.5 !h-2.5 !bg-indigo-600 !border-2 !border-white" />
-      <Handle type="source" position={Position.Right} className="!w-2.5 !h-2.5 !bg-indigo-600 !border-2 !border-white" />
-      <Handle type="target" position={Position.Top} className="!w-2.5 !h-2.5 !bg-indigo-600 !border-2 !border-white" />
-      <Handle type="source" position={Position.Bottom} className="!w-2.5 !h-2.5 !bg-indigo-600 !border-2 !border-white" />
-
-      <div className="flex items-center gap-2.5">
-        <div className="w-7 h-7 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-xs">
-          <Radio className="w-3.5 h-3.5 animate-pulse" />
-        </div>
-        <div className="overflow-hidden">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-600 block truncate">
-            {data.techBadge || 'Event Stream / Queue'}
-          </span>
-          <h4 className="text-xs font-bold text-[#0F172A] truncate">{data.label || 'Message Queue'}</h4>
-        </div>
-      </div>
-      {data.subtitle && (
-        <p className="text-[11px] text-[#475569] mt-1.5 border-t border-black/[0.04] pt-1">{data.subtitle}</p>
-      )}
-    </div>
-  );
-});
-
-// 5. Circle / Actor Node (Users, Clients, Triggers)
-export const CircleNode = memo(({ data, selected }) => {
-  return (
-    <div
-      className={`group relative w-24 h-24 rounded-full bg-white border-2 ${
-        selected ? 'border-[#6366F1] ring-4 ring-[#6366F1]/20 shadow-xl' : 'border-slate-300 shadow-md'
-      } flex flex-col items-center justify-center p-2 text-center transition-all`}
-    >
-      <Handle type="target" position={Position.Top} className="!w-2.5 !h-2.5 !bg-[#6366F1]" />
-      <Handle type="source" position={Position.Bottom} className="!w-2.5 !h-2.5 !bg-[#6366F1]" />
-      <Handle type="target" position={Position.Left} className="!w-2.5 !h-2.5 !bg-[#6366F1]" />
-      <Handle type="source" position={Position.Right} className="!w-2.5 !h-2.5 !bg-[#6366F1]" />
-
-      <div className="w-7 h-7 rounded-full bg-slate-100 text-slate-700 flex items-center justify-center mb-1">
-        <User className="w-4 h-4" />
-      </div>
-      <span className="text-[11px] font-bold text-[#0F172A] leading-tight truncate max-w-[80px]">
-        {data.label || 'User Actor'}
-      </span>
-    </div>
-  );
-});
-
-// 6. Rectangle / Shape Node
-export const RectNode = memo(({ data, selected }) => {
-  return (
-    <div
-      className={`group relative min-w-[200px] rounded-2xl bg-white border ${
-        selected ? 'border-[#6366F1] ring-4 ring-[#6366F1]/15 shadow-xl' : 'border-slate-200 shadow-sm'
-      } p-3.5 text-left transition-all`}
-    >
-      <Handle type="target" position={Position.Top} className="!w-2 !h-2 !bg-slate-400" />
-      <Handle type="source" position={Position.Bottom} className="!w-2 !h-2 !bg-slate-400" />
-      <Handle type="target" position={Position.Left} className="!w-2 !h-2 !bg-slate-400" />
-      <Handle type="source" position={Position.Right} className="!w-2 !h-2 !bg-slate-400" />
-
-      <h4 className="text-xs font-bold text-[#0F172A] mb-1">{data.label || 'Container Block'}</h4>
-      {data.subtitle && <p className="text-[11px] text-[#64748B] leading-relaxed">{data.subtitle}</p>}
-    </div>
-  );
-});
-
-// 7. Cloud Perimeter Group Node
-export const CloudGroupNode = memo(({ data, selected }) => {
-  return (
-    <div
-      className={`rounded-3xl border-2 border-dashed ${
-        selected ? 'border-[#6366F1] bg-[#6366F1]/5' : 'border-slate-300 bg-slate-50/50'
-      } p-5 min-w-[360px] min-h-[240px] transition-all`}
-    >
-      <div className="flex items-center gap-2 text-xs font-bold text-slate-700 mb-3">
-        <Cloud className="w-4 h-4 text-[#6366F1]" />
-        <span>{data.label || 'VPC / Cloud Perimeter'}</span>
+    <div className={`h-full w-full rounded-xl border border-dashed p-3 ${selected ? 'border-accent bg-accent/5' : 'border-faint bg-ink/[0.02]'}`}>
+      <div className="flex items-center gap-1.5 text-xs font-bold text-muted">
+        <Cloud className="h-3.5 w-3.5" aria-hidden="true" />
+        {data.label}
       </div>
     </div>
   );
-});
+}
 
-// 8. Sticky Note Node
-export const NoteNode = memo(({ data, selected }) => {
+function NoteNode({ data, selected }) {
   return (
-    <div
-      className={`relative min-w-[180px] max-w-[240px] rounded-2xl bg-[#FEFCE8] border ${
-        selected ? 'border-amber-400 ring-4 ring-amber-400/20' : 'border-amber-200'
-      } p-3.5 shadow-sm text-xs text-amber-900 leading-relaxed`}
-    >
-      <Handle type="target" position={Position.Top} className="!w-2 !h-2 !bg-amber-400" />
-      <Handle type="source" position={Position.Bottom} className="!w-2 !h-2 !bg-amber-400" />
-      <div className="flex items-center gap-1.5 font-bold text-amber-950 mb-1 text-[11px] uppercase tracking-wider">
-        <Sparkles className="w-3 h-3 text-amber-600" />
-        <span>{data.title || 'Key Principle'}</span>
-      </div>
-      <p className="font-medium text-[11.5px] leading-relaxed">{data.label || data.text || 'Architecture Note'}</p>
+    <div className={`h-full w-full overflow-hidden rounded-md border bg-warn-soft px-3 py-2.5 ${selected ? 'border-accent ring-2 ring-accent/25' : 'border-[#e5c48d]'}`}>
+      <Handles />
+      <p className="text-2xs font-bold text-warn">{data.label}</p>
+      {data.subtitle && <p className="mt-1 line-clamp-3 text-2xs leading-[1.35] text-ink">{data.subtitle}</p>}
     </div>
   );
-});
+}
+
+const Card = memo(CardNode);
 
 export const nodeTypes = {
-  archNode: ArchitectureNode,
-  decisionNode: DecisionNode,
-  dbNode: DatabaseNode,
-  queueNode: QueueNode,
-  circleNode: CircleNode,
-  rectNode: RectNode,
-  cloudGroup: CloudGroupNode,
-  noteNode: NoteNode
+  archNode: Card,
+  dbNode: Card,
+  queueNode: Card,
+  decisionNode: memo(DecisionNode),
+  circleNode: memo(CircleNode),
+  rectNode: memo(RectNode),
+  cloudGroup: memo(CloudGroupNode),
+  noteNode: memo(NoteNode)
 };

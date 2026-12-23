@@ -37,6 +37,7 @@ export function useSpeechSynthesis() {
   }, []);
 
   const stopAudio = useCallback(() => {
+    window.speechSynthesis?.cancel();
     if (audioRef.current) {
       audioRef.current.pause();
       audioRef.current.currentTime = 0;

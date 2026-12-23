@@ -8,6 +8,7 @@
  */
 
 import apiClient from "./chatService";
+import { errorText } from "../utils/format";
 
 export async function generateCanvasUpdate(conversationHistory, currentHtml = "") {
   const recentHistory = conversationHistory.slice(-6).map((m) => ({
@@ -20,7 +21,7 @@ export async function generateCanvasUpdate(conversationHistory, currentHtml = ""
       messages: recentHistory,
       currentHtml: currentHtml,
       temperature: 0.35
-    });
+    }, { timeout: 120000 });
 
     if (response.data && response.data.success) {
       return {
@@ -31,10 +32,6 @@ export async function generateCanvasUpdate(conversationHistory, currentHtml = ""
 
     throw new Error(response.data?.error || "Unexpected backend response format");
   } catch (error) {
-    console.error("Backend Canvas Generation Error:", error);
-    if (error.code === "ECONNABORTED" || error.message?.includes("Network Error")) {
-      throw new Error("Unable to connect to Aethria AI backend on port 5000. Please ensure the backend server is running.");
-    }
-    throw error;
+    throw new Error(errorText(error, "The canvas could not be updated. Please try again."));
   }
 }

@@ -1,975 +1,241 @@
-import React, { useState, useRef, useEffect, useMemo } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { motion, AnimatePresence } from 'framer-motion';
-
-import {
-  Sparkles,
-  Plus,
-  Trash2,
-  Mic,
-  MicOff,
-  Send,
-  PanelLeftClose,
-  PanelLeftOpen,
-  Zap,
-  ChevronDown,
-  Code,
-  FolderCode,
-  BookOpen,
-  Compass,
-  Cpu,
-  Loader2,
-  StopCircle,
-  LogOut,
-  LogIn,
-  Search,
-  MessageSquare,
-  XCircle,
-  Check,
-  RefreshCw,
-  ArrowRight
-} from 'lucide-react';
-import AmbientBackground from '../components/common/AmbientBackground';
-import MessageBubble from '../components/chat/MessageBubble';
+import { ArrowUp, AudioLines, Loader2, Mic, PanelLeft, Plus, Square, Trash2 } from 'lucide-react';
 import SEOHead from '../components/common/SEOHead';
-import { SAMPLE_PROMPTS } from '../constants';
+import MessageBubble from '../components/chat/MessageBubble';
+import { IconButton } from '../components/ui';
+import { VEDANTA_SCIENCE_QUOTES } from '../constants/quotes';
 
-const AI_MODELS = [
-  { id: 'aethria-4o', name: 'Aethria 4o', badge: 'Flagship', desc: 'Multimodal intelligence & lightning fast reasoning' },
-  { id: 'deepseek-r1', name: 'DeepSeek R1', badge: 'Deep Reasoning', desc: 'Complex algorithmic logic & code synthesis' },
-  { id: 'groq-lpu', name: 'Groq LPU Engine', badge: '500 T/s', desc: 'Ultra-low latency instant streaming' },
-  { id: 'claude-37', name: 'Claude 3.7 Sonnet', badge: 'Creative Hybrid', desc: 'Exceptional writing, design & visual architecture' },
+const STARTERS = [
+  'Review this function for race conditions and suggest a fix',
+  'Design an idempotent webhook handler in Express with retries',
+  'Compare optimistic and pessimistic locking for an inventory service'
 ];
+const DAY = 24 * 60 * 60 * 1000;
 
-const VEDANTA_SCIENCE_QUOTES = [
-  {
-    quote: "Consciousness is a singular of which the plural is unknown; in truth, there is only one mind in the cosmos.",
-    author: "Erwin Schrödinger",
-    origin: "Quantum Physicist & Vedantin"
-  },
-  {
-    quote: "You are not the intellect that processes thoughts; you are the silent awareness in which all thoughts arise and dissolve.",
-    author: "Acharya Prashant",
-    origin: "Vedanta & Consciousness"
-  },
-  {
-    quote: "Tat Tvam Asi (तत्त्वमसि) — You are that. The observer, the code, and the cosmos are indivisible.",
-    author: "Chandogya Upanishad",
-    origin: "Advaita Vedanta"
-  },
-  {
-    quote: "When the observer realizes he is not separate from the observed, all fear ends. In oneness, there is no second to be afraid of.",
-    author: "Acharya Prashant",
-    origin: "Advaita Vedanta"
-  },
-  {
-    quote: "What we observe is not nature itself, but nature exposed to our method of questioning.",
-    author: "Werner Heisenberg",
-    origin: "Physics & Philosophy"
-  },
-  {
-    quote: "Artificial intelligence can optimize all combinations of thoughts, but it cannot touch the silence from which thoughts emerge. That silence is your true self.",
-    author: "Acharya Prashant",
-    origin: "Philosophy of Mind & AI"
-  },
-  {
-    quote: "The perceived plurality is only an appearance; the underlying reality is one unbroken consciousness.",
-    author: "Adi Shankaracharya",
-    origin: "Advaita Philosophy"
-  },
-  {
-    quote: "True knowledge does not burden the mind with more concepts; it strips away the false until only the unconditioned remains.",
-    author: "Acharya Prashant",
-    origin: "Vedantic Inquiry"
-  },
-  {
-    quote: "We are a way for the cosmos to know itself — an instrument through which the universe understands its own architecture.",
-    author: "Carl Sagan",
-    origin: "Cosmology & Philosophy"
-  },
-  {
-    quote: "Consciousness cannot be accounted for in physical terms. For consciousness is absolutely fundamental.",
-    author: "Erwin Schrödinger",
-    origin: "What is Life?"
-  },
-  {
-    quote: "A human being experiences himself as something separated from the rest — an optical delusion of his consciousness.",
-    author: "Albert Einstein",
-    origin: "Philosophy of Relativity"
-  },
-  {
-    quote: "The science of the outer world and the realization of the inner self converge at the summit of pure awareness.",
-    author: "Swami Vivekananda",
-    origin: "Vedantic Synthesis"
+function groupByDay(sessions) {
+  const midnight = new Date().setHours(0, 0, 0, 0);
+  const groups = { Today: [], Yesterday: [], Earlier: [] };
+  for (const session of sessions) {
+    const time = new Date(session.updatedAt || session.createdAt || Date.now()).getTime();
+    groups[time >= midnight ? 'Today' : time >= midnight - DAY ? 'Yesterday' : 'Earlier'].push(session);
   }
-];
-
+  return Object.entries(groups).filter(([, list]) => list.length > 0);
+}
 
 export default function ChatWorkspace({
-  _onBackToLanding,
   messages,
-
   isLoading,
-  errorMessage,
-  onDismissError,
   promptText,
   onChangePrompt,
   onSendMessage,
-  onClearChat,
-  selectedVoiceGender: _selectedVoiceGender,
-  onSelectVoiceGender: _onSelectVoiceGender,
   isListening,
   onToggleListening,
-  isPlayingAudio,
   speakingMessageId,
   onSpeak,
   onStopAudio,
-  waveformBars: _waveformBars,
   sessions,
   activeSessionId,
   onSelectSession,
   onNewSession,
   onDeleteSession,
-  user,
   isAuthenticated,
-  onOpenProfile,
-  onOpenCanvas,
-  onOpenProjects,
   onOpenContinuousVoice,
-  onOpenAuth,
-  onLogout
+  onOpenAuth
 }) {
   const navigate = useNavigate();
-  const { sessionId: routeSessionId } = useParams();
+  const { sessionId } = useParams();
+  const [isListOpen, setIsListOpen] = useState(() => window.innerWidth >= 1024);
+  const [query, setQuery] = useState('');
+  const [quote] = useState(() => VEDANTA_SCIENCE_QUOTES[Math.floor(Math.random() * VEDANTA_SCIENCE_QUOTES.length)]);
+  const endRef = useRef(null);
+  const inputRef = useRef(null);
 
-  // Mobile responsive sidebar state (collapsed by default on mobile < 768px)
-  const [isSidebarOpen, setIsSidebarOpen] = useState(() => {
-    return typeof window !== 'undefined' ? window.innerWidth >= 768 : true;
-  });
-  const [searchQuery, setSearchQuery] = useState('');
-  const [sessionToDelete, setSessionToDelete] = useState(null); // confirmation modal state
-  const [selectedModel, setSelectedModel] = useState(AI_MODELS[0]);
-  const [isModelDropdownOpen, setIsModelDropdownOpen] = useState(false);
-  const [quoteIndex, setQuoteIndex] = useState(() => Math.floor(Math.random() * VEDANTA_SCIENCE_QUOTES.length));
-  const activeQuote = useMemo(() => VEDANTA_SCIENCE_QUOTES[quoteIndex] || VEDANTA_SCIENCE_QUOTES[0], [quoteIndex]);
-
-  const chatScrollRef = useRef(null);
-  const textareaRef = useRef(null);
-  const modelDropdownRef = useRef(null);
-
-  // Sync route session param with active chat session
+  // Open the conversation named in the link, once it has loaded
+  const routeExists = sessions.some((s) => s.id === sessionId);
   useEffect(() => {
-    if (routeSessionId && routeSessionId !== activeSessionId && onSelectSession) {
-      onSelectSession(routeSessionId);
-    }
-  }, [routeSessionId, activeSessionId, onSelectSession]);
+    if (routeExists) onSelectSession(sessionId);
+  }, [sessionId, routeExists, onSelectSession]);
 
-  // Close model dropdown on outside click
   useEffect(() => {
-    const handleClickOutside = (e) => {
-      if (modelDropdownRef.current && !modelDropdownRef.current.contains(e.target)) {
-        setIsModelDropdownOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
-
-  // Responsive window resize listener
-  useEffect(() => {
-    const handleResize = () => {
-      if (window.innerWidth < 768) {
-        setIsSidebarOpen(false);
-      }
-    };
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
-  }, []);
-
-  // Auto-resize textarea as user types
-  useEffect(() => {
-    if (textareaRef.current) {
-      textareaRef.current.style.height = 'auto';
-      textareaRef.current.style.height = `${Math.min(textareaRef.current.scrollHeight, 160)}px`;
-    }
-  }, [promptText]);
-
-  // Smooth scroll to bottom on new messages
-  useEffect(() => {
-    if (chatScrollRef.current) {
-      chatScrollRef.current.scrollTo({
-        top: chatScrollRef.current.scrollHeight,
-        behavior: 'smooth'
-      });
-    }
+    endRef.current?.scrollIntoView({ block: 'end' });
   }, [messages, isLoading]);
 
-  const starterCards = [
-    {
-      icon: Code,
-      title: 'Full-Stack Architecture',
-      subtitle: 'React & Node.js service',
-      prompt: 'Design a clean, modular React full-stack architecture with custom hooks and state management.'
-    },
-    {
-      icon: Cpu,
-      title: 'Algorithmic Optimization',
-      subtitle: 'Sub-millisecond execution',
-      prompt: 'Write an optimized async concurrency queue in JavaScript with automatic retries.'
-    },
-    {
-      icon: Zap,
-      title: 'Groq LPU Engine',
-      subtitle: 'Ultra-low latency architecture',
-      prompt: 'What makes Groq LPUs faster than standard GPUs for LLM code reasoning?'
-    },
-    {
-      icon: Compass,
-      title: 'Cinematic Voice Script',
-      subtitle: 'Keynote storytelling script',
-      prompt: 'Draft an engaging 30-second storytelling script for Aethria AI with natural pauses.'
-    }
-  ];
+  useEffect(() => {
+    const input = inputRef.current;
+    input.style.height = 'auto';
+    input.style.height = `${Math.min(input.scrollHeight, 200)}px`;
+  }, [promptText]);
 
-  const isInitialState = messages.length === 0;
-
-  const handleKeyDown = (e) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault();
-      onSendMessage();
-    }
+  const select = (id) => {
+    onSelectSession(id);
+    navigate(`/chat/${id}`);
+    if (window.innerWidth < 1024) setIsListOpen(false);
   };
-
-  const handleSelectSessionMobile = (sessId) => {
-    if (onSelectSession) onSelectSession(sessId);
-    navigate(`/chat/${sessId}`);
-    if (window.innerWidth < 768) {
-      setIsSidebarOpen(false);
-    }
-  };
-
-  const handleNewSessionAndNavigate = () => {
-    if (onNewSession) onNewSession();
+  const startNew = () => {
+    onNewSession();
     navigate('/chat');
+    if (window.innerWidth < 1024) setIsListOpen(false);
+    inputRef.current?.focus();
+  };
+  const remove = (session) => {
+    if (!window.confirm(`Delete "${session.title}"? This cannot be undone.`)) return;
+    onDeleteSession(session.id);
+    if (session.id === activeSessionId) navigate('/chat');
   };
 
-  const handleConfirmDelete = () => {
-    if (sessionToDelete) {
-      onDeleteSession(sessionToDelete);
-      setSessionToDelete(null);
-      navigate('/chat');
-    }
-  };
-
-  // Filter sessions by search query
-  const filteredSessions = (sessions || []).filter(s =>
-    (s.title || '').toLowerCase().includes(searchQuery.toLowerCase())
-  );
-
-  // Group sessions chronologically (Today, Yesterday, 7 Days Ago)
-  const groupedSessions = useMemo(() => {
-    const today = [];
-    const yesterday = [];
-    const older = [];
-
-    const now = new Date();
-    const oneDay = 24 * 60 * 60 * 1000;
-
-    filteredSessions.forEach((sess, idx) => {
-      const sessDate = sess.updatedAt ? new Date(sess.updatedAt) : new Date(now.getTime() - idx * 2 * oneDay);
-      const diffDays = Math.floor((now - sessDate) / oneDay);
-
-      if (diffDays === 0 || idx === 0) {
-        today.push(sess);
-      } else if (diffDays === 1 || idx === 1) {
-        yesterday.push(sess);
-      } else {
-        older.push(sess);
-      }
-    });
-
-    return { today, yesterday, older };
-  }, [filteredSessions]);
-
-  const greetingName = user ? user.name.split(' ')[0] : 'Developer';
-
-  // Dynamic contextual greeting based on exact time of day
-  const timeGreeting = useMemo(() => {
-    const hour = new Date().getHours();
-    if (hour >= 0 && hour < 5) return 'Working Late';
-    if (hour >= 5 && hour < 12) return 'Good Morning';
-    if (hour >= 12 && hour < 17) return 'Good Afternoon';
-    if (hour >= 17 && hour < 22) return 'Good Evening';
-    return 'Good Night';
-  }, []);
+  const listed = sessions.filter((s) => s.messages.length > 0 && s.title.toLowerCase().includes(query.trim().toLowerCase()));
+  const active = sessions.find((s) => s.id === activeSessionId);
 
   return (
-    <div className="flex flex-col h-screen w-screen bg-[#F4F5F7] text-[#1D1D1F] overflow-hidden font-[-apple-system,BlinkMacSystemFont,'SF_Pro_Display','Inter',sans-serif] p-0 selection:bg-[#4F46E5]/15 selection:text-[#4F46E5]">
-      <SEOHead
-        title="Aethria AI Workspace — The Intelligence Layer Around Your Codebase"
-        description="Instant multimodal code reasoning, full-duplex neural voice synthesis, and multi-file project analysis powered by Groq LPUs."
-        canonicalUrl="https://www.aethria.in/chat"
-      />
-      <AmbientBackground />
+    <div className="relative flex h-full">
+      <SEOHead title="Chat | Aethria" description="Engineering chat with code, voice and maps." canonicalUrl="https://www.aethria.in/chat" />
 
-      {/* Outer App Frame (Full Screen) */}
-      <div className="relative z-10 flex flex-col flex-1 h-full w-full bg-white/70 backdrop-blur-3xl rounded-none border-0 shadow-none overflow-hidden">
-
-        {/* Top Desktop Tabs Navigation Bar — Landing Style */}
-        <div className="h-13 px-4 sm:px-6 bg-[#F4F5F7]/80 backdrop-blur-xl border-b border-black/[0.06] flex items-center justify-between select-none">
-          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-1">
-            {/* Sidebar toggle if closed */}
-            {!isSidebarOpen && (
-              <button
-                type="button"
-                onClick={() => setIsSidebarOpen(true)}
-                aria-label="Open sidebar"
-                className="p-1.5 rounded-lg text-[#86868B] hover:text-[#1D1D1F] hover:bg-black/[0.04] transition-all cursor-pointer mr-1"
-                title="Open Sidebar"
-              >
-                <PanelLeftOpen className="w-4 h-4" />
-              </button>
-            )}
-
-            {/* Brand Logo & Back to Landing */}
-            <button
-              onClick={() => navigate('/')}
-              className="flex items-center gap-2 px-2.5 py-1 rounded-full hover:bg-black/[0.04] transition-all cursor-pointer mr-2 group"
-              title="Return to Landing Page"
-            >
-              <img src="/Logo.png" alt="Aethria" className="w-5 h-5 object-contain rounded-md" />
-              <span className="font-bold text-xs tracking-tight text-[#1D1D1F] group-hover:text-[#4F46E5] transition-colors">
-                Aethria
-              </span>
-              <span className="text-[10px] uppercase tracking-[0.14em] font-semibold text-[#86868B] bg-white border border-black/[0.06] px-1.5 py-0.5 rounded-full">
-                3.0
-              </span>
-            </button>
-
-            <div className="h-4 w-px bg-black/[0.08] mr-1 hidden sm:block" />
-
-            {/* Tab 1 - Projects */}
-            <button
-              onClick={() => {
-                if (onOpenProjects) onOpenProjects();
-                else navigate('/projects');
-              }}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-transparent hover:bg-white/80 text-[#6E6E73] hover:text-[#1D1D1F] text-xs font-medium transition-all cursor-pointer flex-shrink-0"
-            >
-              <FolderCode className="w-3.5 h-3.5 text-[#6E6E73]" />
-              <span className="truncate max-w-[140px]">Projects (VS Code)</span>
-            </button>
-
-            {/* Tab 2 - Canvas */}
-            <button
-              onClick={() => {
-                if (onOpenCanvas) onOpenCanvas();
-                else navigate('/canvas');
-              }}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-transparent hover:bg-white/80 text-[#6E6E73] hover:text-[#1D1D1F] text-xs font-medium transition-all cursor-pointer flex-shrink-0"
-            >
-              <BookOpen className="w-3.5 h-3.5 text-[#6E6E73]" />
-              <span className="truncate max-w-[140px]">Architecture Canvas</span>
-            </button>
-
-            {/* Active Tab - AI Chat */}
-            <div className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-white text-[#1D1D1F] text-xs font-semibold shadow-[0_2px_10px_rgba(79,70,229,0.06)] border border-black/[0.08] flex-shrink-0">
-              <Sparkles className="w-3 h-3 text-[#4F46E5]" />
-              <span>AI Chat</span>
-            </div>
-          </div>
-
-          {/* Right Action Tools in Top Nav */}
-          <div className="flex items-center gap-2">
-            {isPlayingAudio && (
-              <button
-                type="button"
-                onClick={onStopAudio}
-                className="px-3 py-1 bg-[#FF3B30]/10 hover:bg-[#FF3B30]/20 text-[#D70015] rounded-full text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer"
-              >
-                <StopCircle className="w-3.5 h-3.5 animate-pulse" />
-                <span className="hidden sm:inline">Stop Voice</span>
-              </button>
-            )}
-
-            {/* Model Selector Dropdown Pill */}
-            <div className="relative" ref={modelDropdownRef}>
-              <button
-                type="button"
-                onClick={() => setIsModelDropdownOpen(!isModelDropdownOpen)}
-                className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-white border border-black/[0.08] shadow-2xs text-xs font-semibold text-[#1D1D1F] hover:border-[#4F46E5]/40 transition-all cursor-pointer group"
-              >
-                <div className="w-3.5 h-3.5 rounded-full bg-[#4F46E5] flex items-center justify-center text-white text-[8px] shadow-2xs">
-                  <Sparkles className="w-2 h-2" />
-                </div>
-                <span>{selectedModel.name}</span>
-                <ChevronDown className="w-3 h-3 text-[#86868B] group-hover:text-[#1D1D1F] transition-transform" />
-              </button>
-
-              <AnimatePresence>
-                {isModelDropdownOpen && (
-                  <motion.div
-                    initial={{ opacity: 0, y: -6, scale: 0.97 }}
-                    animate={{ opacity: 1, y: 0, scale: 1 }}
-                    exit={{ opacity: 0, y: -6, scale: 0.97 }}
-                    transition={{ duration: 0.18, ease: 'easeOut' }}
-                    className="absolute top-full right-0 mt-2 w-72 bg-white/95 backdrop-blur-2xl rounded-2xl border border-black/[0.08] shadow-[0_16px_40px_rgba(0,0,0,0.12)] p-2 z-50"
-                  >
-                    <div className="px-2.5 py-1.5 text-[10px] font-bold text-[#86868B] uppercase tracking-[0.14em]">
-                      Select Intelligence Engine
-                    </div>
-                    <div className="space-y-1 mt-1">
-                      {AI_MODELS.map((model) => (
-                        <button
-                          key={model.id}
-                          type="button"
-                          onClick={() => {
-                            setSelectedModel(model);
-                            setIsModelDropdownOpen(false);
-                          }}
-                          className={`w-full text-left p-2.5 rounded-xl transition-all flex items-start justify-between cursor-pointer ${selectedModel.id === model.id
-                              ? 'bg-[#4F46E5]/10 text-[#4F46E5]'
-                              : 'hover:bg-[#F4F5F7] text-[#1D1D1F]'
-                            }`}
-                        >
-                          <div>
-                            <div className="flex items-center gap-1.5">
-                              <span className="text-xs font-bold">{model.name}</span>
-                              <span className="text-[9px] px-1.5 py-0.5 rounded-full font-semibold bg-black/[0.04] text-[#6E6E73]">
-                                {model.badge}
-                              </span>
-                            </div>
-                            <p className="text-[11px] text-[#6E6E73] mt-0.5 leading-snug">{model.desc}</p>
-                          </div>
-                          {selectedModel.id === model.id && (
-                            <Check className="w-4 h-4 text-[#4F46E5] flex-shrink-0 mt-0.5" />
-                          )}
-                        </button>
-                      ))}
-                    </div>
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </div>
-
-            {/* Clear Chat Trash Button */}
-            <button
-              type="button"
-              onClick={onClearChat}
-              aria-label="Clear chat messages"
-              className="p-1.5 text-[#86868B] hover:text-[#FF3B30] hover:bg-black/[0.04] rounded-full transition-all cursor-pointer"
-              title="Clear Chat"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-            </button>
-
-            <div className="h-4 w-px bg-black/[0.08] mx-0.5 hidden sm:block" />
-
-            <button
-              onClick={() => navigate('/')}
-              className="hidden sm:inline-flex items-center gap-1 text-[11px] font-semibold text-[#86868B] hover:text-[#1D1D1F] px-2.5 py-1 rounded-full border border-black/[0.06] bg-white/70 hover:bg-white transition-all cursor-pointer"
-            >
-              <span>Landing Page</span>
-              <span>&rarr;</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Main Workspace Body: Sidebar + Chat Canvas */}
-        <div className="flex flex-1 h-[calc(100%-52px)] overflow-hidden relative">
-
-          {/* Mobile Backdrop Scrim */}
-          {isSidebarOpen && (
-            <div
-              onClick={() => setIsSidebarOpen(false)}
-              className="md:hidden fixed inset-0 z-20 bg-black/20 backdrop-blur-xs transition-opacity"
-              aria-hidden="true"
+      {isListOpen && (
+        <aside aria-label="Conversations" className="absolute inset-y-0 left-0 z-20 flex w-64 flex-col border-r border-line bg-white shadow-lg lg:static lg:shadow-none">
+          <div className="border-b border-line p-2">
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Filter conversations"
+              aria-label="Filter conversations"
+              className="h-8 w-full rounded-md bg-subtle px-2.5 text-xs outline-none placeholder:text-faint focus:ring-2 focus:ring-accent/20"
             />
-          )}
-
-          {/* Left Sidebar Navigation — Styled like ProductFrame Explorer */}
-          <aside
-            className={`fixed md:static inset-y-0 left-0 z-30 flex flex-col border-r border-black/[0.06] bg-[#FFFFFF]/95 backdrop-blur-xl transition-all duration-300 ease-in-out shadow-2xl md:shadow-none flex-shrink-0 ${
-              isSidebarOpen ? 'w-72 sm:w-80 lg:w-84 translate-x-0' : 'w-0 -translate-x-full overflow-hidden'
-            }`}
-          >
-            {/* Sidebar Header & Action */}
-            <div className="p-4 pb-3 flex items-center justify-between border-b border-black/[0.04]">
-              <div className="flex flex-col">
-                <span className="text-[10px] uppercase tracking-[0.14em] font-bold text-[#86868B]">
-                  Workspace Explorer
-                </span>
-                <span className="text-xs font-semibold text-[#1D1D1F]">
-                  Intelligence Sessions
-                </span>
-              </div>
-
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={handleNewSessionAndNavigate}
-                  aria-label="New session"
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#1D1D1F] hover:bg-black text-white text-xs font-medium transition-all cursor-pointer shadow-2xs"
-                  title="Create New Session"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>New Chat</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setIsSidebarOpen(false)}
-                  aria-label="Collapse sidebar"
-                  className="md:hidden p-1.5 rounded-full text-[#86868B] hover:text-[#1D1D1F] hover:bg-black/[0.04] transition-all cursor-pointer"
-                >
-                  <PanelLeftClose className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-
-            {/* Search Input with ⌘K Shortcut Pill */}
-            <div className="px-3.5 pt-3 pb-1.5">
-              <div className="relative flex items-center">
-                <Search className="absolute left-3 w-3.5 h-3.5 text-[#86868B]" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search repository history..."
-                  className="w-full pl-8 pr-8 py-2 bg-[#F4F5F7] border border-black/[0.04] rounded-xl text-xs text-[#1D1D1F] placeholder:text-[#86868B] outline-none focus:bg-white focus:border-[#4F46E5]/40 focus:ring-2 focus:ring-[#4F46E5]/10 transition-all font-normal"
-                />
-                <span className="absolute right-2.5 text-[10px] text-[#86868B] font-mono px-1.5 py-0.5 rounded bg-white border border-black/[0.06] shadow-2xs">
-                  ⌘K
-                </span>
-              </div>
-            </div>
-
-            {/* Categorized Conversational History Sections */}
-            <div className="flex-1 overflow-y-auto px-3 py-2 space-y-4 text-xs">
-
-              {/* Today Section */}
-              <div>
-                <div className="px-2 py-1 text-[10px] uppercase tracking-[0.14em] font-semibold text-[#86868B]">
-                  Today
-                </div>
-                <div className="space-y-1 mt-1">
-                  {groupedSessions.today.length > 0 ? (
-                    groupedSessions.today.map((sess) => (
-                      <div
-                        key={sess.id}
-                        onClick={() => handleSelectSessionMobile(sess.id)}
-                        title={sess.title || 'New Conversation'}
-                        className={`group flex items-center justify-between px-3 py-2 rounded-xl transition-all cursor-pointer ${
-                          activeSessionId === sess.id
-                            ? 'bg-[#4F46E5]/10 text-[#4F46E5] font-semibold border border-[#4F46E5]/20 shadow-2xs'
-                            : 'text-[#6E6E73] hover:bg-[#F4F5F7] hover:text-[#1D1D1F]'
-                        }`}
+          </div>
+          <div className="flex-1 overflow-y-auto p-2">
+            {groupByDay(listed).map(([label, list]) => (
+              <section key={label} className="mb-3">
+                <h2 className="px-2 py-1 text-2xs font-semibold text-faint">{label}</h2>
+                <ul>
+                  {list.map((session) => (
+                    <li key={session.id} className={`group flex items-center rounded-md ${session.id === activeSessionId ? 'bg-accent-soft' : 'hover:bg-subtle'}`}>
+                      <button
+                        type="button"
+                        onClick={() => select(session.id)}
+                        className={`min-w-0 flex-1 truncate px-2 py-1.5 text-left text-xs ${session.id === activeSessionId ? 'font-semibold text-accent-strong' : 'text-ink'}`}
                       >
-                        <div className="flex items-center gap-2.5 min-w-0 flex-1 mr-2">
-                          <MessageSquare className={`w-3.5 h-3.5 flex-shrink-0 ${activeSessionId === sess.id ? 'text-[#4F46E5]' : 'text-[#86868B]'}`} />
-                          <span className="truncate text-xs">{sess.title || 'New Conversation'}</span>
-                        </div>
-                        {sessions.length > 1 && (
-                          <button
-                            type="button"
-                            aria-label="Delete conversation"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setSessionToDelete(sess.id);
-                            }}
-                            className="opacity-0 group-hover:opacity-100 p-1 text-[#86868B] hover:text-[#FF3B30] hover:bg-black/[0.04] rounded transition-all flex-shrink-0"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                      </div>
-                    ))
-                  ) : (
-                    <div className="px-3 py-1 text-[11px] text-[#86868B] italic">No chats today</div>
-                  )}
-                </div>
-              </div>
-
-              {/* Previous 7 Days Section */}
-              <div>
-                <div className="px-2 py-1 text-[10px] uppercase tracking-[0.14em] font-semibold text-[#86868B]">
-                  Previous 7 Days
-                </div>
-                <div className="space-y-1 mt-1">
-                  {groupedSessions.older.length > 0 ? (
-                    groupedSessions.older.map((sess) => (
-                      <div
-                        key={sess.id}
-                        onClick={() => handleSelectSessionMobile(sess.id)}
-                        title={sess.title || 'Previous Session'}
-                        className={`group flex items-center justify-between px-3 py-2 rounded-xl transition-all cursor-pointer ${
-                          activeSessionId === sess.id
-                            ? 'bg-[#4F46E5]/10 text-[#4F46E5] font-semibold border border-[#4F46E5]/20 shadow-2xs'
-                            : 'text-[#6E6E73] hover:bg-[#F4F5F7] hover:text-[#1D1D1F]'
-                        }`}
+                        {session.title}
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Delete ${session.title}`}
+                        onClick={() => remove(session)}
+                        className="mr-1 rounded p-1 text-faint opacity-100 hover:text-danger focus-visible:opacity-100 group-hover:opacity-100 lg:opacity-0"
                       >
-                        <div className="flex items-center gap-2.5 min-w-0 flex-1 mr-2">
-                          <MessageSquare className={`w-3.5 h-3.5 flex-shrink-0 ${activeSessionId === sess.id ? 'text-[#4F46E5]' : 'text-[#86868B]'}`} />
-                          <span className="truncate text-xs">{sess.title || 'Previous Session'}</span>
-                        </div>
-                        {sessions.length > 1 && (
-                          <button
-                            type="button"
-                            aria-label="Delete conversation"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setSessionToDelete(sess.id);
-                            }}
-                            className="opacity-0 group-hover:opacity-100 p-1 text-[#86868B] hover:text-[#FF3B30] hover:bg-black/[0.04] rounded transition-all flex-shrink-0"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                      </div>
-                    ))
-                  ) : (
-                    <div className="px-3 py-1 text-[11px] text-[#86868B] italic">No previous chats</div>
-                  )}
-                </div>
-              </div>
-
-            </div>
-
-            {/* User Account / Profile Status Card */}
-            <div className="p-3 border-t border-black/[0.04] bg-[#F4F5F7]/40">
-              {isAuthenticated && user ? (
-                <div
-                  onClick={() => {
-                    if (onOpenProfile) onOpenProfile();
-                    else navigate('/profile');
-                  }}
-                  className="flex items-center justify-between p-2.5 rounded-xl bg-white hover:bg-[#EEF2FF]/60 border border-black/[0.06] hover:border-[#4F46E5]/30 transition-all cursor-pointer group shadow-2xs"
-                  title="View Profile"
-                >
-                  <div className="flex items-center gap-2.5 overflow-hidden">
-                    {user.avatar ? (
-                      <img
-                        src={user.avatar}
-                        alt={user.name}
-                        className="w-8 h-8 rounded-full object-cover flex-shrink-0 border border-black/[0.06]"
-                      />
-                    ) : (
-                      <div className="w-8 h-8 rounded-full bg-[#4F46E5] text-white flex items-center justify-center text-xs font-bold flex-shrink-0 shadow-2xs">
-                        {user.name.charAt(0).toUpperCase()}
-                      </div>
-                    )}
-                    <div className="overflow-hidden text-left">
-                      <p className="text-xs font-semibold text-[#1D1D1F] group-hover:text-[#4F46E5] transition-colors truncate">{user.name}</p>
-                      <p className="text-[10.5px] text-[#86868B] truncate">{user.email}</p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      if (onLogout) onLogout();
-                      navigate('/');
-                    }}
-                    aria-label="Sign out"
-                    className="p-1.5 text-[#86868B] hover:text-[#FF3B30] hover:bg-black/[0.04] rounded-lg transition-all cursor-pointer flex-shrink-0"
-                  >
-                    <LogOut className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  onClick={onOpenAuth}
-                  className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-full bg-white border border-black/[0.08] text-xs font-medium text-[#1D1D1F] hover:bg-[#F8FAFC] shadow-2xs transition-all cursor-pointer"
-                >
-                  <LogIn className="w-3.5 h-3.5 text-[#4F46E5]" />
-                  <span>Sign In</span>
-                </button>
-              )}
-            </div>
-          </aside>
-
-          {/* Main Workspace Canvas Area */}
-          <main className="relative z-10 flex-1 flex flex-col h-full overflow-hidden bg-[#F4F5F7]">
-
-            {/* Scrollable Conversation Viewport (Expanded Width) */}
-            <div
-              ref={chatScrollRef}
-              className={`flex-1 overflow-y-auto max-w-5xl lg:max-w-6xl xl:max-w-7xl mx-auto w-full overscroll-contain ${
-                isInitialState ? 'flex flex-col justify-center px-4 py-2 sm:py-3 no-scrollbar' : 'p-4 sm:p-6 lg:p-8 space-y-6 no-scrollbar sm:custom-scrollbar'
-              }`}
-            >
-              {/* Initial Welcome Hero State — Styled after Landing Page Bento & Hero */}
-              {isInitialState && (
-                <motion.div
-                  initial={{ opacity: 0, y: 15 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
-                  className="py-1 text-center space-y-3 sm:space-y-4 max-w-2xl mx-auto my-auto"
-                >
-                  {/* Hero Greeting by Name */}
-                  <div className="space-y-2.5">
-                    <h1 className="text-2xl sm:text-3xl md:text-4xl font-semibold tracking-[-0.04em] text-[#1D1D1F] leading-[1.1]">
-                      {timeGreeting}, <span className="text-[#4F46E5]">{greetingName}.</span>
-                    </h1>
-
-                    {/* Science, Philosophy & Advaita Vedanta Wisdom Quote */}
-                    <div className="pt-0.5">
-                      <motion.div
-                        key={quoteIndex}
-                        initial={{ opacity: 0, y: 6 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        transition={{ duration: 0.35, ease: 'easeOut' }}
-                        className="inline-flex flex-col items-center max-w-lg mx-auto p-3 sm:p-3.5 rounded-2xl bg-white/80 backdrop-blur-md border border-black/[0.06] shadow-[0_2px_12px_rgba(0,0,0,0.02)] text-center group transition-all hover:border-[#4F46E5]/30 hover:shadow-[0_8px_24px_rgba(79,70,229,0.06)]"
-                      >
-                        <div className="flex items-center gap-1.5 text-[9.5px] uppercase font-mono tracking-widest text-[#4F46E5] mb-1.5 font-semibold">
-                          <span className="w-1.5 h-1.5 rounded-full bg-[#4F46E5] animate-pulse" />
-                          <span>Advaita Vedanta &bull; Philosophy &bull; Science</span>
-                        </div>
-                        
-                        <p className="text-xs sm:text-[12.5px] text-[#1D1D1F] italic font-serif leading-snug px-1">
-                          &ldquo;{activeQuote.quote}&rdquo;
-                        </p>
-
-                        <div className="flex items-center justify-between gap-3 mt-2 pt-2 border-t border-black/[0.04] w-full text-[10.5px]">
-                          <div className="flex items-center gap-1.5 text-left truncate">
-                            <span className="font-semibold text-[#1D1D1F]">{activeQuote.author}</span>
-                            <span className="text-[#C7C7CC]">&mdash;</span>
-                            <span className="text-[#86868B] truncate">{activeQuote.origin}</span>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => setQuoteIndex((prev) => (prev + 1) % VEDANTA_SCIENCE_QUOTES.length)}
-                            aria-label="Next wisdom insight"
-                            title="Discover another insight"
-                            className="flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-medium text-[#86868B] hover:text-[#4F46E5] hover:bg-[#EEF2FF] transition-all cursor-pointer flex-shrink-0"
-                          >
-                            <RefreshCw className="w-2.5 h-2.5 group-hover:rotate-180 transition-transform duration-500" />
-                            <span>Next Quote</span>
-                          </button>
-                        </div>
-                      </motion.div>
-                    </div>
-
-                    <p className="text-xs text-[#6E6E73] max-w-md mx-auto leading-relaxed">
-                      What would you like to build, refactor, or understand in your codebase today?
-                    </p>
-                  </div>
-
-                  {/* Sleek Short Starter Cards — Compact, Zero Scroll Needed */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-w-xl mx-auto text-left pt-1">
-                    {starterCards.map((card, idx) => {
-                      const Icon = card.icon;
-                      return (
-                        <motion.button
-                          key={idx}
-                          whileHover={{ y: -1.5, scale: 1.01 }}
-                          whileTap={{ scale: 0.98 }}
-                          onClick={() => onSendMessage(card.prompt)}
-                          className="px-3.5 py-2.5 rounded-xl bg-white border border-black/[0.06] shadow-[0_1px_4px_rgba(0,0,0,0.02)] hover:shadow-[0_6px_20px_rgba(79,70,229,0.08)] hover:border-[#4F46E5]/40 transition-all cursor-pointer text-left group flex items-center justify-between gap-3"
-                        >
-                          <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                            <span className="p-1.5 rounded-lg bg-[#F4F5F7] text-[#1D1D1F] group-hover:text-[#4F46E5] group-hover:bg-[#4F46E5]/10 transition-all flex-shrink-0">
-                              <Icon className="w-3.5 h-3.5" />
-                            </span>
-                            <div className="min-w-0 flex-1">
-                              <h4 className="text-xs font-semibold text-[#1D1D1F] truncate group-hover:text-[#4F46E5] transition-colors leading-tight">
-                                {card.title}
-                              </h4>
-                              <p className="text-[11px] text-[#6E6E73] truncate leading-tight mt-0.5">
-                                {card.subtitle}
-                              </p>
-                            </div>
-                          </div>
-                          <ArrowRight className="w-3 h-3 text-[#86868B] group-hover:text-[#4F46E5] group-hover:translate-x-0.5 transition-all flex-shrink-0 opacity-40 group-hover:opacity-100" />
-                        </motion.button>
-                      );
-                    })}
-                  </div>
-
-                </motion.div>
-              )}
-
-              {/* Active Conversation Messages */}
-              {!isInitialState &&
-                messages.map((msg) => (
-                  <MessageBubble
-                    key={msg.id}
-                    message={msg}
-                    speakingMessageId={speakingMessageId}
-                    onSpeak={onSpeak}
-                    onStopAudio={onStopAudio}
-                    onOpenInCanvas={onOpenCanvas}
-                  />
-                ))}
-
-              {/* Reasoning Loading State */}
-              {isLoading && (
-                <div className="flex flex-col items-start gap-2 w-full animate-fadeIn max-w-[85%]">
-                  <div className="flex items-center gap-2 px-1 text-[11px] text-[#86868B]">
-                    <div className="w-4 h-4 rounded-full bg-[#4F46E5] flex items-center justify-center text-white">
-                      <Sparkles className="w-2.5 h-2.5" />
-                    </div>
-                    <span className="font-bold text-[#4F46E5]">{selectedModel.name}</span>
-                  </div>
-                  <div className="rounded-2xl p-4 bg-white border border-black/[0.06] shadow-[0_4px_24px_rgba(79,70,229,0.04)] w-full space-y-3">
-                    <div className="flex items-center gap-3 text-xs font-semibold text-[#4F46E5]">
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                      <span>Synthesizing solution & optimizing logic...</span>
-                    </div>
-                    <div className="space-y-2">
-                      <div className="h-2 bg-gradient-to-r from-[#EEF2FF] via-[#E0E7FF] to-[#EEF2FF] rounded-full animate-pulse w-4/5" />
-                      <div className="h-2 bg-gradient-to-r from-[#EEF2FF] via-[#E0E7FF] to-[#EEF2FF] rounded-full animate-pulse w-3/5" />
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Error Notification */}
-            {errorMessage && (
-              <div className="max-w-4xl lg:max-w-5xl xl:max-w-6xl mx-auto w-full px-4 py-2">
-                <div className="px-4 py-2 bg-[#FFF2F2] rounded-xl border border-[#FF3B30]/20 text-xs text-[#D70015] flex items-center justify-between animate-fadeIn">
-                  <span>{errorMessage}</span>
-                  <button
-                    onClick={onDismissError}
-                    aria-label="Dismiss error"
-                    className="font-medium underline cursor-pointer"
-                  >
-                    Dismiss
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* Floating Bottom Prompt Box — Landing Composer Aesthetics */}
-            <div className="p-3 sm:p-5 max-w-4xl lg:max-w-5xl xl:max-w-6xl mx-auto w-full">
-
-              {/* Dynamic Follow-up Suggestions Bar (When in active chat) */}
-              {!isInitialState && (
-                <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-none">
-                  {SAMPLE_PROMPTS.slice(0, 3).map((prompt, pIdx) => (
-                    <button
-                      key={pIdx}
-                      onClick={() => onSendMessage(prompt)}
-                      className="whitespace-nowrap px-3 py-1 rounded-full bg-white border border-black/[0.06] text-xs text-[#6E6E73] hover:text-[#1D1D1F] hover:border-[#4F46E5]/40 transition-all cursor-pointer shadow-2xs flex-shrink-0"
-                    >
-                      {prompt}
-                    </button>
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </li>
                   ))}
-                </div>
-              )}
-
-              {/* Main Card Prompt Container */}
-              <div className="rounded-[28px] bg-white border border-black/[0.08] shadow-[0_16px_48px_rgba(0,0,0,0.05),0_1px_3px_rgba(0,0,0,0.02)] p-3.5 sm:p-4.5 focus-within:border-[#4F46E5]/50 focus-within:shadow-[0_20px_60px_rgba(79,70,229,0.1)] transition-all flex flex-col gap-3">
-
-                {/* Top Input Area with Sparkle Icon */}
-                <div className="flex items-start gap-2.5">
-                  <Sparkles className="w-4 h-4 text-[#4F46E5] mt-1 flex-shrink-0" />
-                  <textarea
-                    ref={textareaRef}
-                    rows={1}
-                    value={promptText}
-                    onChange={(e) => onChangePrompt(e.target.value)}
-                    onKeyDown={handleKeyDown}
-                    placeholder={isListening ? 'Listening to speech...' : 'Ask the codebase, propose diffs, or execute multi-file changes...'}
-                    className="flex-1 bg-transparent text-sm text-[#1D1D1F] placeholder:text-[#86868B] outline-none resize-none font-normal max-h-36 overflow-y-auto leading-relaxed"
-                    disabled={isLoading}
-                  />
-                  {promptText.trim().length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => onChangePrompt('')}
-                      aria-label="Clear prompt text"
-                      className="p-1 text-[#86868B] hover:text-[#1D1D1F] transition-colors cursor-pointer"
-                    >
-                      <XCircle className="w-4 h-4" />
-                    </button>
-                  )}
-                </div>
-
-                {/* Bottom Action Buttons Row — Landing Pill Style */}
-                <div className="flex items-center justify-between pt-1 border-t border-black/[0.04]">
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    {/* Continuous Voice Mode Direct Trigger */}
-                    <button
-                      type="button"
-                      onClick={onOpenContinuousVoice}
-                      className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#4F46E5] hover:bg-[#4338CA] text-white text-[11px] font-semibold tracking-wider uppercase shadow-[0_4px_16px_rgba(79,70,229,0.2)] active:scale-95 transition-all cursor-pointer flex-shrink-0"
-                      title="Start real-time continuous voice conversation"
-                    >
-                      <Mic className="w-3.5 h-3.5" />
-                      <span>Voice Mode</span>
-                    </button>
-                  </div>
-
-                  {/* Send & Mic Actions */}
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={onToggleListening}
-                      aria-label={isListening ? 'Stop microphone' : 'Start voice mode'}
-                      className={`p-2 rounded-full transition-all cursor-pointer ${isListening
-                          ? 'bg-[#FF3B30] text-white shadow-md animate-pulse'
-                          : 'text-[#6E6E73] hover:text-[#1D1D1F] hover:bg-[#F4F5F7]'
-                        }`}
-                      title={isListening ? 'Stop Voice' : 'Voice Input'}
-                    >
-                      {isListening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => onSendMessage()}
-                      disabled={!promptText.trim() || isLoading}
-                      aria-label="Send message"
-                      className="inline-flex items-center justify-center p-2.5 rounded-full bg-[#1D1D1F] hover:bg-black text-white active:scale-95 transition-all shadow-xs cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed flex-shrink-0"
-                    >
-                      <Send className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-            </div>
-
-          </main>
-
-        </div>
-      </div>
-
-      {/* Delete Confirmation Modal */}
-      {sessionToDelete && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/30 backdrop-blur-md animate-fadeIn">
-          <div className="relative w-full max-w-sm rounded-3xl bg-white border border-black/[0.08] shadow-2xl p-6 text-left animate-slideUp">
-            <div className="flex items-center gap-3 mb-4">
-              <div className="w-10 h-10 rounded-2xl bg-[#FFF2F2] border border-[#FF3B30]/20 flex items-center justify-center text-[#D70015]">
-                <Trash2 className="w-5 h-5" />
-              </div>
-              <div>
-                <h3 className="text-sm font-bold text-[#0F172A]">Delete Conversation?</h3>
-                <p className="text-xs text-[#64748B]">This chat session will be permanently deleted.</p>
-              </div>
-            </div>
-
-            <div className="flex items-center justify-end gap-2.5 mt-6">
-              <button
-                type="button"
-                onClick={() => setSessionToDelete(null)}
-                className="px-4 py-2 rounded-xl text-xs font-medium text-[#64748B] hover:bg-[#F1F5F9] transition-all cursor-pointer"
-              >
-                Cancel
+                </ul>
+              </section>
+            ))}
+            {listed.length === 0 && <p className="px-2 py-4 text-xs text-muted">{query ? 'No match.' : 'Your conversations appear here.'}</p>}
+          </div>
+          {!isAuthenticated && (
+            <p className="border-t border-line p-3 text-2xs text-muted">
+              These are kept in this browser only.{' '}
+              <button type="button" onClick={() => onOpenAuth()} className="font-semibold text-accent hover:underline">
+                Sign in to save them
               </button>
+            </p>
+          )}
+        </aside>
+      )}
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="flex items-center gap-1 border-b border-line bg-white px-2 py-1.5">
+          <IconButton icon={PanelLeft} label="Conversations" active={isListOpen} onClick={() => setIsListOpen((v) => !v)} />
+          <h1 className="min-w-0 flex-1 truncate px-1 text-sm font-bold text-ink">{messages.length > 0 ? active?.title : 'New conversation'}</h1>
+          <IconButton icon={Plus} label="New conversation" onClick={startNew} />
+        </header>
+
+        <div className="flex-1 overflow-y-auto">
+          {messages.length === 0 ? (
+            <div className="mx-auto flex min-h-full max-w-2xl flex-col justify-center px-5 py-10">
+              <h2 className="text-2xl font-bold tracking-tight text-ink">What are you working on?</h2>
+              <p className="mt-1.5 text-sm text-muted">For answers from your own codebase, open the project and use its assistant.</p>
+              <ul className="mt-6 space-y-1.5">
+                {STARTERS.map((starter) => (
+                  <li key={starter}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onChangePrompt(starter);
+                        inputRef.current?.focus();
+                      }}
+                      className="w-full rounded-md border border-line bg-white px-3.5 py-2.5 text-left text-sm text-ink hover:border-faint"
+                    >
+                      {starter}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <figure className="mt-10 text-xs leading-relaxed text-faint">
+                <blockquote>{quote.quote}</blockquote>
+                <figcaption className="mt-1 font-semibold">{quote.author}</figcaption>
+              </figure>
+            </div>
+          ) : (
+            <div className="mx-auto max-w-3xl space-y-6 px-4 py-6 sm:px-6">
+              {messages.map((message) => (
+                <MessageBubble
+                  key={message.id}
+                  message={message}
+                  speakingMessageId={speakingMessageId}
+                  onSpeak={onSpeak}
+                  onStopAudio={onStopAudio}
+                  onOpenInCanvas={(prompt) => navigate('/canvas', { state: { prompt } })}
+                />
+              ))}
+              {isLoading && (
+                <p role="status" className="flex items-center gap-2 text-xs text-muted">
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Writing an answer
+                </p>
+              )}
+              <div ref={endRef} />
+            </div>
+          )}
+        </div>
+
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            onSendMessage();
+          }}
+          className="mx-auto w-full max-w-3xl px-3 pb-3 sm:px-6 sm:pb-5"
+        >
+          <div className="rounded-xl border border-line bg-white p-2 focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/15">
+            <textarea
+              ref={inputRef}
+              rows={1}
+              value={promptText}
+              onChange={(e) => onChangePrompt(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  onSendMessage();
+                }
+              }}
+              placeholder={isListening ? 'Listening' : 'Ask, or paste code'}
+              aria-label="Message"
+              className="block max-h-[200px] w-full resize-none bg-transparent px-2 py-1.5 text-sm leading-relaxed outline-none placeholder:text-faint"
+            />
+            <div className="flex items-center gap-1">
+              <IconButton icon={isListening ? Square : Mic} label={isListening ? 'Stop dictation' : 'Dictate'} active={isListening} onClick={onToggleListening} />
+              <IconButton icon={AudioLines} label="Voice conversation" onClick={onOpenContinuousVoice} />
               <button
-                type="button"
-                onClick={handleConfirmDelete}
-                className="px-4 py-2 rounded-xl bg-[#FF3B30] hover:bg-[#D70015] text-white text-xs font-semibold shadow-md active:scale-95 transition-all cursor-pointer"
+                type="submit"
+                aria-label="Send"
+                disabled={!promptText.trim() || isLoading}
+                className="ml-auto flex h-8 w-8 items-center justify-center rounded-md bg-accent text-white hover:bg-accent-strong disabled:opacity-40"
               >
-                Delete
+                <ArrowUp className="h-4 w-4" />
               </button>
             </div>
           </div>
-        </div>
-      )}
+        </form>
+      </div>
     </div>
   );
 }
